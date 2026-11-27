@@ -1,0 +1,13 @@
+// <unordered_map> for rt98 builds (rt98_stl.h): std::unordered_map is the sorted std::map of <map> (the key needs a
+// `<`; pointers and numbers have one). The hash and equality parameters are accepted and not used.
+#pragma once
+#include <map>
+
+namespace std
+{
+    template <class K, class V, class H = void, class E = void> class unordered_map : public map<K, V>
+    {
+    public:
+        void reserve(size_t) {}
+    };
+}

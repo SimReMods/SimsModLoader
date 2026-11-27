@@ -1,0 +1,296 @@
+// <string> for rt98 builds (rt98_stl.h): std::string, always NUL-terminated, with the common members
+#pragma once
+#include "rt98_stl.h"
+#include <initializer_list>
+
+namespace std
+{
+    class string
+    {
+    public:
+        typedef char value_type;
+        typedef size_t size_type;
+        typedef char *iterator;
+        typedef const char *const_iterator;
+        static const size_t npos = (size_t)-1;
+
+        string() : m_p(Empty()), m_n(0), m_cap(0) {}
+        string(const char *psz) : m_p(Empty()), m_n(0), m_cap(0) { assign(psz ? psz : "", psz ? strlen(psz) : 0); }
+        string(const char *p, size_t n) : m_p(Empty()), m_n(0), m_cap(0) { assign(p, n); }
+        string(size_t n, char c) : m_p(Empty()), m_n(0), m_cap(0) { assign(n, c); }
+        string(const char *first, const char *last) : m_p(Empty()), m_n(0), m_cap(0) { assign(first, (size_t)(last - first)); }
+        string(const string &s) : m_p(Empty()), m_n(0), m_cap(0) { assign(s.m_p, s.m_n); }
+        string(const string &s, size_t pos, size_t n = npos) : m_p(Empty()), m_n(0), m_cap(0)
+        {
+            if (pos > s.m_n)
+                pos = s.m_n;
+            assign(s.m_p + pos, n < s.m_n - pos ? n : s.m_n - pos);
+        }
+        string(string &&s) noexcept : m_p(s.m_p), m_n(s.m_n), m_cap(s.m_cap)
+        {
+            s.m_p = Empty();
+            s.m_n = s.m_cap = 0;
+        }
+        ~string()
+        {
+            if (m_cap)
+                rt98::Free(m_p);
+        }
+        string &operator=(const string &s) { return this == &s ? *this : assign(s.m_p, s.m_n); }
+        string &operator=(string &&s) noexcept
+        {
+            if (this != &s)
+            {
+                if (m_cap)
+                    rt98::Free(m_p);
+                m_p = s.m_p; m_n = s.m_n; m_cap = s.m_cap;
+                s.m_p = Empty();
+                s.m_n = s.m_cap = 0;
+            }
+            return *this;
+        }
+        string &operator=(const char *psz) { return assign(psz ? psz : "", psz ? strlen(psz) : 0); }
+        string &operator=(char c) { return assign(&c, 1); }
+
+        string &assign(const char *p, size_t n)
+        {
+            if (p >= m_p && p <= m_p + m_n)                // a part of this string
+            {
+                string t(p, n);
+                return *this = std::move(t);
+            }
+            Reserve(n);
+            memcpy(m_p, p, n);
+            m_p[m_n = n] = 0;
+            return *this;
+        }
+        string &assign(const char *psz) { return assign(psz, strlen(psz)); }
+        string &assign(const string &s) { return *this = s; }
+        string &assign(size_t n, char c)
+        {
+            Reserve(n);
+            memset(m_p, c, n);
+            m_p[m_n = n] = 0;
+            return *this;
+        }
+
+        const char *c_str() const { return m_p; }
+        const char *data() const { return m_p; }
+        char *data() { return m_p; }
+        size_t size() const { return m_n; }
+        size_t length() const { return m_n; }
+        size_t capacity() const { return m_cap; }
+        bool empty() const { return m_n == 0; }
+        void clear()
+        {
+            m_n = 0;
+            m_p[0] = 0;
+        }
+        void reserve(size_t n) { Reserve(n); }
+        void resize(size_t n, char c = 0)
+        {
+            if (n > m_n)
+            {
+                Reserve(n);
+                memset(m_p + m_n, c, n - m_n);
+            }
+            if (m_cap || n == 0)
+                m_p[m_n = n] = 0;
+        }
+        char &operator[](size_t i) { return m_p[i]; }
+        const char &operator[](size_t i) const { return m_p[i]; }
+        char &at(size_t i) { return m_p[i]; }
+        const char &at(size_t i) const { return m_p[i]; }
+        char &front() { return m_p[0]; }
+        char &back() { return m_p[m_n - 1]; }
+        const char &back() const { return m_p[m_n - 1]; }
+        char *begin() { return m_p; }
+        char *end() { return m_p + m_n; }
+        const char *begin() const { return m_p; }
+        const char *end() const { return m_p + m_n; }
+
+        string &append(const char *p, size_t n)
+        {
+            if (p >= m_p && p <= m_p + m_n)
+            {
+                string t(p, n);
+                return append(t.m_p, t.m_n);
+            }
+            Reserve(m_n + n);
+            memcpy(m_p + m_n, p, n);
+            m_n += n;
+            m_p[m_n] = 0;
+            return *this;
+        }
+        string &append(const char *psz) { return append(psz, strlen(psz)); }
+        string &append(const string &s) { return append(s.m_p, s.m_n); }
+        string &append(size_t n, char c)
+        {
+            Reserve(m_n + n);
+            memset(m_p + m_n, c, n);
+            m_n += n;
+            m_p[m_n] = 0;
+            return *this;
+        }
+        void push_back(char c) { append(1, c); }
+        void pop_back() { m_p[--m_n] = 0; }
+        string &operator+=(const string &s) { return append(s); }
+        string &operator+=(const char *psz) { return append(psz); }
+        string &operator+=(char c) { return append(1, c); }
+
+        string substr(size_t pos = 0, size_t n = npos) const { return string(*this, pos, n); }
+        string &erase(size_t pos = 0, size_t n = npos)
+        {
+            if (pos > m_n)
+                return *this;
+            if (n > m_n - pos)
+                n = m_n - pos;
+            memmove(m_p + pos, m_p + pos + n, m_n - pos - n + 1);
+            m_n -= n;
+            return *this;
+        }
+        string &insert(size_t pos, const char *p, size_t n)
+        {
+            string t(m_p, pos < m_n ? pos : m_n);
+            t.append(p, n);
+            if (pos < m_n)
+                t.append(m_p + pos, m_n - pos);
+            return *this = std::move(t);
+        }
+        string &insert(size_t pos, const char *psz) { return insert(pos, psz, strlen(psz)); }
+        string &insert(size_t pos, const string &s) { return insert(pos, s.m_p, s.m_n); }
+        string &replace(size_t pos, size_t n, const char *psz)
+        {
+            erase(pos, n);
+            return insert(pos, psz);
+        }
+        string &replace(size_t pos, size_t n, const string &s) { return replace(pos, n, s.c_str()); }
+
+        size_t find(const char *p, size_t pos, size_t n) const
+        {
+            if (n == 0)
+                return pos <= m_n ? pos : npos;
+            for (size_t i = pos; i + n <= m_n; ++i)
+                if (!memcmp(m_p + i, p, n))
+                    return i;
+            return npos;
+        }
+        size_t find(const char *psz, size_t pos = 0) const { return find(psz, pos, strlen(psz)); }
+        size_t find(const string &s, size_t pos = 0) const { return find(s.m_p, pos, s.m_n); }
+        size_t find(char c, size_t pos = 0) const { return find(&c, pos, 1); }
+        size_t rfind(const char *p, size_t pos, size_t n) const
+        {
+            if (n > m_n)
+                return npos;
+            size_t i = m_n - n < pos ? m_n - n : pos;
+            for (;; --i)
+            {
+                if (!memcmp(m_p + i, p, n))
+                    return i;
+                if (i == 0)
+                    return npos;
+            }
+        }
+        size_t rfind(const char *psz, size_t pos = npos) const { return rfind(psz, pos, strlen(psz)); }
+        size_t rfind(const string &s, size_t pos = npos) const { return rfind(s.m_p, pos, s.m_n); }
+        size_t rfind(char c, size_t pos = npos) const { return rfind(&c, pos, 1); }
+        size_t find_first_of(const char *set, size_t pos = 0) const
+        {
+            for (size_t i = pos; i < m_n; ++i)
+                if (strchr(set, m_p[i]))
+                    return i;
+            return npos;
+        }
+        size_t find_last_of(const char *set, size_t pos = npos) const
+        {
+            for (size_t i = m_n; i > 0; --i)
+                if (i - 1 <= pos && strchr(set, m_p[i - 1]))
+                    return i - 1;
+            return npos;
+        }
+        size_t find_first_of(char c, size_t pos = 0) const { return find(c, pos); }
+        size_t find_last_of(char c, size_t pos = npos) const { return rfind(c, pos); }
+
+        int compare(const char *p, size_t n) const
+        {
+            int r = memcmp(m_p, p, m_n < n ? m_n : n);
+            return r ? r : m_n < n ? -1 : m_n > n ? 1 : 0;
+        }
+        int compare(const string &s) const { return compare(s.m_p, s.m_n); }
+        int compare(const char *psz) const { return compare(psz, strlen(psz)); }
+        int compare(size_t pos, size_t n, const char *psz) const { return substr(pos, n).compare(psz); }
+        int compare(size_t pos, size_t n, const string &s) const { return substr(pos, n).compare(s); }
+        void swap(string &s)
+        {
+            char *p = m_p; m_p = s.m_p; s.m_p = p;
+            size_t k = m_n; m_n = s.m_n; s.m_n = k;
+            k = m_cap; m_cap = s.m_cap; s.m_cap = k;
+        }
+
+    private:
+        char *m_p;          // m_cap == 0: the shared empty string
+        size_t m_n, m_cap;
+
+        static char *Empty()
+        {
+            static char s_c = 0;
+            s_c = 0;
+            return &s_c;
+        }
+        void Reserve(size_t n)
+        {
+            if (n <= m_cap)
+                return;
+            size_t nCap = m_cap * 2 > n ? m_cap * 2 : n;
+            if (nCap < 15)
+                nCap = 15;
+            char *p = (char *)rt98::Alloc(nCap + 1);
+            memcpy(p, m_p, m_n + 1);
+            if (m_cap)
+                rt98::Free(m_p);
+            m_p = p;
+            m_cap = nCap;
+        }
+    };
+
+    inline string operator+(const string &a, const string &b) { string r(a); r += b; return r; }
+    inline string operator+(const string &a, const char *b) { string r(a); r += b; return r; }
+    inline string operator+(const char *a, const string &b) { string r(a); r += b; return r; }
+    inline string operator+(const string &a, char b) { string r(a); r += b; return r; }
+    inline string operator+(string &&a, const string &b) { a += b; return std::move(a); }
+    inline string operator+(string &&a, const char *b) { a += b; return std::move(a); }
+    inline bool operator==(const string &a, const string &b) { return a.compare(b) == 0; }
+    inline bool operator==(const string &a, const char *b) { return a.compare(b) == 0; }
+    inline bool operator==(const char *a, const string &b) { return b.compare(a) == 0; }
+    inline bool operator!=(const string &a, const string &b) { return a.compare(b) != 0; }
+    inline bool operator!=(const string &a, const char *b) { return a.compare(b) != 0; }
+    inline bool operator!=(const char *a, const string &b) { return b.compare(a) != 0; }
+    inline bool operator<(const string &a, const string &b) { return a.compare(b) < 0; }
+    inline bool operator>(const string &a, const string &b) { return a.compare(b) > 0; }
+    inline bool operator<=(const string &a, const string &b) { return a.compare(b) <= 0; }
+    inline bool operator>=(const string &a, const string &b) { return a.compare(b) >= 0; }
+
+    inline string to_string(int v)
+    {
+        char sz[16];
+        char *p = sz + sizeof sz;
+        *--p = 0;
+        unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+        do
+            *--p = (char)('0' + u % 10);
+        while (u /= 10);
+        if (v < 0)
+            *--p = '-';
+        return string(p);
+    }
+    inline string to_string(unsigned v)
+    {
+        char sz[16];
+        char *p = sz + sizeof sz;
+        *--p = 0;
+        do
+            *--p = (char)('0' + v % 10);
+        while (v /= 10);
+        return string(p);
+    }
+}

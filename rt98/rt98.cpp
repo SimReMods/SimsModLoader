@@ -15,6 +15,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 
 #pragma warning(disable : 4100 4731)
 
@@ -574,7 +575,97 @@ BOOL WINAPI _DllMainCRTStartup(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 
 } // extern "C"
 
+// ---- math (x87): the compiler's intrinsic forms take and return st(0) (two arguments: st(1), st(0)) ----
+extern "C" {
+__declspec(naked) void _CIsin() { __asm fsin __asm ret }
+__declspec(naked) void _CIcos() { __asm fcos __asm ret }
+__declspec(naked) void _CItan() { __asm fptan __asm fstp st(0) __asm ret }
+__declspec(naked) void _CIsqrt() { __asm fsqrt __asm ret }
+__declspec(naked) void _CIatan() { __asm fld1 __asm fpatan __asm ret }
+// atan2(y, x): st(1) = y, st(0) = x; fpatan is atan(st(1) / st(0)) with the quadrant
+__declspec(naked) void _CIatan2() { __asm fpatan __asm ret }
+// fmod(x, y): st(1) = x, st(0) = y; fprem wants x in st(0)
+__declspec(naked) void _CIfmod()
+{
+    __asm {
+        fxch st(1)
+    again:
+        fprem
+        fnstsw ax
+        sahf
+        jp again
+        fstp st(1)
+        ret
+    }
+}
+// e^x = 2^(x log2 e), split in whole and fraction (f2xm1 takes |f| <= 1)
+__declspec(naked) void _CIexp()
+{
+    __asm {
+        fldl2e
+        fmulp st(1), st
+        fld st
+        frndint
+        fsub st(1), st
+        fxch st(1)
+        f2xm1
+        fld1
+        faddp st(1), st
+        fscale
+        fstp st(1)
+        ret
+    }
+}
+__declspec(naked) void _CIlog() { __asm fldln2 __asm fxch st(1) __asm fyl2x __asm ret }
+__declspec(naked) void _CIlog10() { __asm fldlg2 __asm fxch st(1) __asm fyl2x __asm ret }
+static double __cdecl RoundWith(double x, unsigned short nMode)
+{
+    unsigned short cw, cw2;
+    __asm fnstcw cw
+    cw2 = (unsigned short)((cw & ~0x0C00) | nMode);
+    double r;
+    __asm {
+        fldcw cw2
+        fld x
+        frndint
+        fstp r
+        fldcw cw
+    }
+    return r;
+}
+#pragma function(floor, ceil)
+double __cdecl floor(double x) { return RoundWith(x, 0x0400); }
+double __cdecl ceil(double x) { return RoundWith(x, 0x0800); }
+double __cdecl trunc(double x) { return RoundWith(x, 0x0C00); }
+
+// ---- throw (no catch): code built here has no C++ exception handling of its own, but a mod may throw to a catch in
+// the game (the game's interpreter catches its error codes). A throw is a Windows exception with Visual C++'s code
+// and its description of the thrown type, the same on every Visual C++ since 1993, so the game's own handler catches
+// it as if it had thrown it itself. Frames of rt98 code in between are left without running destructors.
+__declspec(noreturn) void __stdcall _CxxThrowException(void *pObject, _ThrowInfo *pThrowInfo)
+{
+    ULONG_PTR args[3] = { 0x19930520, (ULONG_PTR)pObject, (ULONG_PTR)pThrowInfo };
+    RaiseException(0xE06D7363, EXCEPTION_NONCONTINUABLE, 3, args);
+    ExitProcess(3);
+}
+// the thrown type's descriptor points at type_info's vtable, which nothing calls (the handler compares type names)
+const void *rt98_type_info_vftable[2] = { 0, 0 };
+#pragma comment(linker, "/alternatename:??_7type_info@@6B@=_rt98_type_info_vftable")
+
+__declspec(noreturn) void __cdecl rt98_OutOfMemory()
+{
+    MessageBoxA(0, "Out of memory.", "Sims mod", MB_OK | MB_ICONERROR);
+    ExitProcess(3);
+}
+} // extern "C"
+
 // ---- new / delete ----
+#include <vcruntime_new.h>
+namespace std { const nothrow_t nothrow; }
+void *__cdecl operator new(size_t n, const std::nothrow_t &) noexcept { return malloc(n); }
+void *__cdecl operator new[](size_t n, const std::nothrow_t &) noexcept { return malloc(n); }
+void __cdecl operator delete(void *p, const std::nothrow_t &) noexcept { free(p); }
+void __cdecl operator delete[](void *p, const std::nothrow_t &) noexcept { free(p); }
 void *__cdecl operator new(size_t n) { return malloc(n); }
 void *__cdecl operator new[](size_t n) { return malloc(n); }
 void __cdecl operator delete(void *p) { free(p); }

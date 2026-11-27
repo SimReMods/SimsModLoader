@@ -1,0 +1,23 @@
+// <utility> for rt98 builds (rt98_stl.h): std::move / std::forward (Visual Studio's <type_traits>), std::pair
+#pragma once
+#include "rt98_stl.h"
+
+namespace std
+{
+    template <class A, class B> struct pair
+    {
+        A first;
+        B second;
+        pair() : first(), second() {}
+        pair(const A &a, const B &b) : first(a), second(b) {}
+        template <class X, class Y> pair(X &&a, Y &&b) : first(std::forward<X>(a)), second(std::forward<Y>(b)) {}
+        template <class X, class Y> pair(const pair<X, Y> &p) : first(p.first), second(p.second) {}
+        bool operator==(const pair &o) const { return first == o.first && second == o.second; }
+        bool operator!=(const pair &o) const { return !(*this == o); }
+        bool operator<(const pair &o) const { return first < o.first || (!(o.first < first) && second < o.second); }
+    };
+    template <class A, class B> pair<typename decay<A>::type, typename decay<B>::type> make_pair(A &&a, B &&b)
+    {
+        return pair<typename decay<A>::type, typename decay<B>::type>(std::forward<A>(a), std::forward<B>(b));
+    }
+}

@@ -15,16 +15,22 @@ The same files also work on newer Windows.
 Compile `rt98.cpp` with the mod and link without Visual Studio's libraries:
 
 ```
-cl /c /O2 /std:c++17 /Zl /GS- /EHs-c- /arch:IA32 mymod.cpp ..\..\rt98\rt98.cpp
+cl /c /O2 /std:c++17 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 mymod.cpp ..\..\rt98\rt98.cpp
 link /DLL /NODEFAULTLIB /ENTRY:_DllMainCRTStartup mymod.obj rt98.obj kernel32.lib user32.lib
 editbin /SUBSYSTEM:WINDOWS,4.0 /OSVERSION:4.0 mymod.dll
 ```
 
 - `/Zl` and `/NODEFAULTLIB`: no Visual Studio runtime; `rt98.cpp` provides the pieces instead.
-- `/EHs-c-`: no C++ exceptions (the runtime has no exception support), and no C++ standard library containers.
+- `/EHs-c-`: no C++ exception handling (no `try` / `catch`: put them under `#if !SIMSMOD_98`). A `throw` still works
+  when the `catch` is the game's: rt98 raises it the way Visual C++ does.
+- `/GR- /Zc:threadSafeInit-`: no RTTI, no thread-safe static locals (both need Visual Studio's runtime).
+- `/I rt98\include`: rt98's own `<vector>`, `<string>`, `<map>`, `<unordered_map>`, `<algorithm>`, `<functional>`,
+  `<utility>`, `<new>` are found before Visual Studio's, so code keeps `std::vector` and friends. They have the common
+  members only (`rt98_stl.h`); `map` / `unordered_map` are a sorted array.
 - `/arch:IA32`: x87 floating point; many CPUs of the Windows 98 years have no SSE2.
 - `editbin`: marks the DLL as a Windows 4.0 binary (the linker only writes 6.0 and warns about 4.0; editbin's
   warning is harmless).
 
-`mods\example_mod\build.bat` builds `build\98\example_mod.dll` this way. Check a build with
+`mods\example_mod\build.bat` builds `build\98\example_mod.dll` this way, `mods\seasons\build.bat`
+`build\98\seasons_cc.dll`. Check a build with
 `dumpbin /imports`: everything listed has to exist on Windows 98.

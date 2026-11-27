@@ -1,0 +1,88 @@
+// <map> for rt98 builds (rt98_stl.h): std::map as a sorted array of std::pair<K, V>. Lookups are a binary search,
+// an insert or erase moves the entries after it (fine for the few thousand entries a mod keeps). Unlike the real map,
+// an insert or erase invalidates the iterators; the value type is pair<K, V> (not pair<const K, V>).
+#pragma once
+#include "rt98_stl.h"
+#include <utility>
+#include <vector>
+
+namespace std
+{
+    template <class K, class V, class C = rt98::Less<K>> class map
+    {
+    public:
+        typedef K key_type;
+        typedef V mapped_type;
+        typedef pair<K, V> value_type;
+        typedef size_t size_type;
+        typedef value_type *iterator;
+        typedef const value_type *const_iterator;
+
+        size_t size() const { return m_v.size(); }
+        bool empty() const { return m_v.empty(); }
+        void clear() { m_v.clear(); }
+        iterator begin() { return m_v.begin(); }
+        iterator end() { return m_v.end(); }
+        const_iterator begin() const { return m_v.begin(); }
+        const_iterator end() const { return m_v.end(); }
+
+        iterator lower_bound(const K &k) { return m_v.begin() + LowerIndex(k); }
+        const_iterator lower_bound(const K &k) const { return m_v.begin() + LowerIndex(k); }
+        iterator find(const K &k)
+        {
+            size_t i = LowerIndex(k);
+            return i < m_v.size() && !m_less(k, m_v[i].first) ? m_v.begin() + i : end();
+        }
+        const_iterator find(const K &k) const
+        {
+            size_t i = LowerIndex(k);
+            return i < m_v.size() && !m_less(k, m_v[i].first) ? m_v.begin() + i : end();
+        }
+        size_t count(const K &k) const { return find(k) != end() ? 1 : 0; }
+        bool contains(const K &k) const { return find(k) != end(); }
+
+        V &operator[](const K &k) { return insert(value_type(k, V())).first->second; }
+        V &at(const K &k) { return find(k)->second; }
+        const V &at(const K &k) const { return find(k)->second; }
+
+        pair<iterator, bool> insert(const value_type &kv)
+        {
+            size_t i = LowerIndex(kv.first);
+            if (i < m_v.size() && !m_less(kv.first, m_v[i].first))
+                return pair<iterator, bool>(m_v.begin() + i, false);
+            m_v.insert(m_v.begin() + i, kv);
+            return pair<iterator, bool>(m_v.begin() + i, true);
+        }
+        template <class... A> pair<iterator, bool> emplace(A &&...a) { return insert(value_type(std::forward<A>(a)...)); }
+
+        iterator erase(const_iterator it) { return m_v.erase(it); }
+        iterator erase(const_iterator first, const_iterator last) { return m_v.erase(first, last); }
+        size_t erase(const K &k)
+        {
+            iterator it = find(k);
+            if (it == end())
+                return 0;
+            m_v.erase(it);
+            return 1;
+        }
+        void swap(map &o) { m_v.swap(o.m_v); }
+
+    private:
+        vector<value_type> m_v;
+        C m_less;
+
+        size_t LowerIndex(const K &k) const
+        {
+            size_t lo = 0, hi = m_v.size();
+            while (lo < hi)
+            {
+                size_t mid = (lo + hi) / 2;
+                if (m_less(m_v[mid].first, k))
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            return lo;
+        }
+    };
+}

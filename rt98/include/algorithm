@@ -1,0 +1,127 @@
+// <algorithm> for rt98 builds (rt98_stl.h): the common ones, on pointers / random-access iterators.
+// sort and stable_sort are both a merge sort (stable, n log n).
+#pragma once
+#include "rt98_stl.h"
+#include <utility>
+
+namespace std
+{
+    template <class T> const T &(min)(const T &a, const T &b) { return b < a ? b : a; }
+    template <class T> const T &(max)(const T &a, const T &b) { return a < b ? b : a; }
+    template <class T, class C> const T &(min)(const T &a, const T &b, C less) { return less(b, a) ? b : a; }
+    template <class T, class C> const T &(max)(const T &a, const T &b, C less) { return less(a, b) ? b : a; }
+
+    template <class It, class T> It find(It first, It last, const T &v)
+    {
+        for (; first != last; ++first)
+            if (*first == v)
+                break;
+        return first;
+    }
+    template <class It, class P> It find_if(It first, It last, P pred)
+    {
+        for (; first != last; ++first)
+            if (pred(*first))
+                break;
+        return first;
+    }
+    template <class It, class P> bool any_of(It first, It last, P pred) { return find_if(first, last, pred) != last; }
+    template <class It, class P> bool all_of(It first, It last, P pred)
+    {
+        for (; first != last; ++first)
+            if (!pred(*first))
+                return false;
+        return true;
+    }
+    template <class It, class T> size_t count(It first, It last, const T &v)
+    {
+        size_t n = 0;
+        for (; first != last; ++first)
+            n += *first == v;
+        return n;
+    }
+    template <class It, class T> void fill(It first, It last, const T &v)
+    {
+        for (; first != last; ++first)
+            *first = v;
+    }
+    template <class It, class Out> Out copy(It first, It last, Out out)
+    {
+        for (; first != last; ++first, ++out)
+            *out = *first;
+        return out;
+    }
+    template <class It> void reverse(It first, It last)
+    {
+        while (first != last && first != --last)
+        {
+            rt98::Swap(*first, *last);
+            ++first;
+        }
+    }
+    template <class It, class P> It remove_if(It first, It last, P pred)
+    {
+        It out = first;
+        for (; first != last; ++first)
+            if (!pred(*first))
+            {
+                if (out != first)
+                    *out = std::move(*first);
+                ++out;
+            }
+        return out;
+    }
+    template <class It, class T> It remove(It first, It last, const T &v)
+    {
+        return remove_if(first, last, [&v](const decltype(*first) &x) { return x == v; });
+    }
+
+    template <class It, class C> void stable_sort(It first, It last, C less)
+    {
+        typedef typename remove_reference<decltype(*first)>::type T;
+        size_t n = (size_t)(last - first);
+        if (n < 2)
+            return;
+        // bottom-up merge sort through a scratch array of the same size
+        T *tmp = (T *)rt98::Alloc(n * sizeof(T));
+        for (size_t i = 0; i < n; ++i)
+            new (tmp + i) T(std::move(first[i]));
+        T *src = tmp;
+        T *dst = (T *)rt98::Alloc(n * sizeof(T));
+        size_t nDst = 0;                                    // constructed elements in dst
+        for (size_t w = 1; w < n; w *= 2)
+        {
+            size_t k = 0;
+            for (size_t lo = 0; lo < n; lo += 2 * w)
+            {
+                size_t mid = lo + w < n ? lo + w : n, hi = lo + 2 * w < n ? lo + 2 * w : n;
+                size_t a = lo, b = mid;
+                while (a < mid || b < hi)
+                {
+                    T &x = (b >= hi || (a < mid && !less(src[b], src[a]))) ? src[a++] : src[b++];
+                    if (k < nDst)
+                        dst[k] = std::move(x);
+                    else
+                        new (dst + k) T(std::move(x));
+                    ++k;
+                }
+            }
+            nDst = n;
+            T *t = src; src = dst; dst = t;
+        }
+        for (size_t i = 0; i < n; ++i)
+            first[i] = std::move(src[i]);
+        for (size_t i = 0; i < n; ++i)
+            src[i].~T();
+        for (size_t i = 0; i < nDst && dst != src; ++i)
+            dst[i].~T();
+        rt98::Free(src);
+        rt98::Free(dst);
+    }
+    template <class It> void stable_sort(It first, It last)
+    {
+        stable_sort(first, last, [](const decltype(*first) &a, const decltype(*first) &b) { return a < b; });
+    }
+    template <class It, class C> void sort(It first, It last, C less) { stable_sort(first, last, less); }
+    template <class It> void sort(It first, It last) { stable_sort(first, last); }
+}

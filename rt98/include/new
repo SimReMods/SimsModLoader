@@ -1,0 +1,3 @@
+// <new> for rt98 builds (rt98_stl.h): operator new / delete, placement new, std::nothrow (defined in rt98.cpp)
+#pragma once
+#include <vcruntime_new.h>

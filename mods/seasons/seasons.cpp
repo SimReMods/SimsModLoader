@@ -458,16 +458,20 @@ static void VitaStep(cWinVitaBtnSolo *b, int nDir)
 {
     if (!b->m_pEditPerson)
         return;
+#if !SIMSMOD_98                                         // the Windows 98 build has no C++ exceptions (rt98)
     try
+#endif
     {
         if (b->m_nCurrentOutfit == kOutfitRainwear)
             Seasons_RainwearDialogStep(b->m_pOwner, nDir);
         else if (b->m_nCurrentOutfit == kOutfitUmbrellaPreview)
             Seasons_UmbrellaDialogStep(b->m_pOwner, nDir);
     }
+#if !SIMSMOD_98
     catch (...)
     {
     }
+#endif
 }
 ORIG(PreviousSuit, void(__thiscall *)(cWinVitaBtnSolo *));
 static void __fastcall W_PreviousSuit(cWinVitaBtnSolo *b, void *)
