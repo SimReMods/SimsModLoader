@@ -116,6 +116,8 @@ static TileWalls GetWall(CTilePt pt)
 static const int kSeasonLength = 5;             // sim days per season without a Seasons Controller
 static const float kLeafRadius = 2.6f;          // tiles of leaf litter around a tree trunk
 
+int Seasons_DefaultSeasonLength() { return kSeasonLength; }
+
 // ---- small helpers ---------------------------------------------------------------------------------------------------
 
 static unsigned int Hash32(unsigned int x)

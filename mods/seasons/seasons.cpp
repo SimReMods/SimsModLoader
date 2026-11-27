@@ -573,6 +573,39 @@ static const HookTable s_Tables[] = {
     { g_PanelHooks, g_nPanelHooks },
 };
 
+// ---- options (shown by the mod_options popup; loaders with options only) ----------------------------------------------
+// Registered and logged only so far: the weather and the season length do not read them yet.
+static void OnSeasonsOption(const char *pszMod, const char *pszKey, int nValue, void *)
+{
+    Seasons_Log("option %s.%s changed to %d (not used yet)", pszMod, pszKey, nValue);
+}
+
+static void Seasons_RegisterOptions(const SimsLoaderApi *api)
+{
+    if (!SimsMod_HasOptions(api))
+        return;
+    SimsModOption weather = {};
+    weather.mod = "seasons";
+    weather.key = "weather";
+    weather.label = "Weather (rain and snow)";
+    weather.help = "Rain and snow fall on the lots";
+    weather.type = SIMSMOD_OPT_BOOL;
+    weather.def = 1;
+    int nWeather = api->RegisterOption(&weather, OnSeasonsOption, 0);
+    SimsModOption len = {};
+    len.mod = "seasons";
+    len.key = "season_length";
+    len.label = "Days per season";
+    len.help = "Sim days in each season without a Seasons Controller";
+    len.type = SIMSMOD_OPT_INT;
+    len.def = Seasons_DefaultSeasonLength();
+    len.min = 1;
+    len.max = 28;
+    len.step = 1;
+    int nLen = api->RegisterOption(&len, OnSeasonsOption, 0);
+    Seasons_Log("options registered: weather = %d, season_length = %d", nWeather, nLen);
+}
+
 static const GenSig *FindSig(unsigned va)
 {
     for (size_t i = 0; i < sizeof g_GenSigs / sizeof g_GenSigs[0]; ++i)
@@ -635,6 +668,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
             bOk ? ++nOk : ++nFailed;
         }
     Seasons_Log("%d hooks installed, %d failed", nOk, nFailed);
+    Seasons_RegisterOptions(api);
     return nFailed ? 3 : 0;
 }
 

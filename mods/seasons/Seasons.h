@@ -98,3 +98,6 @@ void Seasons_PanelIconUpdate(cTSWin *pPanel, cTSWinBtn *pFunds, cTSWinBtn *pFrie
 
 // the mod's log (mod.log)
 void Seasons_Log(const char *fmt, ...);
+
+// sim days per season without a Seasons Controller (the default of the season_length option)
+int Seasons_DefaultSeasonLength();
