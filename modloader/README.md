@@ -23,5 +23,5 @@ writes `mod.log` next to `Sims.exe`. To uninstall, delete `winmm.dll` and the `m
 
 ## Writing a mod
 
-A mod is a DLL exporting `int __cdecl SimsMod_Init(const SimsLoaderApi *api)` (see `simsmod.h`). The API gives the
+A mod is a DLL exporting `int __cdecl SimsMod_Init(const SimsLoaderApi *api)` (see `include/simsmod.h`, shared by the loader and every mod). The API gives the
 exe base, a logger, signature checks, a detour (5-byte jump with trampoline) and a code writer. See `../mods`.

@@ -16,10 +16,10 @@ set /a VMAJ=VMAJ+0, VMIN=VMIN+0, VPAT=VPAT+0
 >> build\version.h echo #define VER_PATCH %VPAT%
 >> build\version.h echo #define VER_STRING "%V%"
 rc /nologo /i build /fo build\version.res version.rc || exit /b 1
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /wd4996 /Fobuild\ mod_options.cpp || exit /b 1
+cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /Fobuild\ mod_options.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\mod_options_steam.dll build\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\mod_options_steam.dll (version %V%)
 if not exist build\cc mkdir build\cc
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /wd4996 /DGAME_CC=1 /Fobuild\cc\ mod_options.cpp || exit /b 1
+cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /DGAME_CC=1 /Fobuild\cc\ mod_options.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\cc\mod_options_cc.dll build\cc\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\cc\mod_options_cc.dll (version %V%)

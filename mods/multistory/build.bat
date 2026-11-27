@@ -8,12 +8,12 @@ cd /d "%~dp0"
 if not exist build mkdir build
 ml /nologo /c /coff /Fobuild\msstubs.obj msstubs.asm || exit /b 1
 ml /nologo /c /coff /Fobuild\ms_pick.obj ms_pick.asm || exit /b 1
-cl /nologo /c /MT /GS /EHsc /GR /Gy /O2 /Oy- /TP /std:c++17 /W3 /wd4996 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fobuild\ multistory.cpp || exit /b 1
+cl /nologo /c /MT /GS /EHsc /GR /Gy /O2 /Oy- /TP /std:c++17 /W3 /I..\..\include /wd4996 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fobuild\ multistory.cpp || exit /b 1
 link /nologo /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\multistory_steam.dll build\multistory.obj build\msstubs.obj build\ms_pick.obj kernel32.lib user32.lib || exit /b 1
 echo built build\multistory_steam.dll
 if not exist build\ea mkdir build\ea
 ml /nologo /c /coff /Fobuild\ea\msstubs.obj msstubs_ea.asm || exit /b 1
 ml /nologo /c /coff /Fobuild\ea\ms_pick.obj ms_pick.asm || exit /b 1
-cl /nologo /c /MT /GS /EHsc /GR /Gy /O2 /Oy- /TP /std:c++17 /W3 /wd4996 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /DGAME_EA=1 /Fobuild\ea\ multistory.cpp || exit /b 1
+cl /nologo /c /MT /GS /EHsc /GR /Gy /O2 /Oy- /TP /std:c++17 /W3 /I..\..\include /wd4996 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /DGAME_EA=1 /Fobuild\ea\ multistory.cpp || exit /b 1
 link /nologo /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\ea\multistory_ea.dll build\ea\multistory.obj build\ea\msstubs.obj build\ea\ms_pick.obj kernel32.lib user32.lib || exit /b 1
 echo built build\ea\multistory_ea.dll

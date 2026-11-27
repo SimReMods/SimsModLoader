@@ -46,7 +46,6 @@ From the "x86 Native Tools Command Prompt for VS": `build.bat` -> `build\eyedrop
 | `game_api.h` | the game classes, fields and functions the mod uses (explicit offsets, address thunks) |
 | `game_addr.h` | every game address the mod uses (functions, globals, RTTI, vtable slots) |
 | `gen_sigs.h` | generated from `game_addr.h` and the game build: the function signatures |
-| `simsmod.h` | the loader interface |
 | `data/` | the button art (`EyedropperBtn.bmp`, id 9520 via `Res_Eyedropper.RT`) and the cursor (`Eyedropper.cur`) |
 
 ## What to report

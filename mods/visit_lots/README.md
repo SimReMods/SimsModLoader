@@ -25,7 +25,6 @@ The game's code runs unchanged; the mod patches it in memory at a few places (35
 - `LotVisitText.cpp`, `LotVisitText.h` - the popup and button texts in the game's 20 languages.
 - `game_api.h` - the game classes, fields and functions the mod uses (explicit offsets, address thunks).
 - `game_addr.h` - every game address the mod uses; `gen_sigs.h` - the signatures of the patched places.
-- `simsmod.h` - the loader interface (same as `modloader/simsmod.h`).
 - `data/` - seven loose data files the game reads in preference to the copies inside its archives:
   `GameData\Objects\People\PizzaDude.iff`, `GameData\Objects\SocialInteractions.iff`,
   `GameData\Global\PersonGlobals.iff`, `GameData\Global\DogGlobals.iff`, `GameData\Global\CatGlobals.iff`,

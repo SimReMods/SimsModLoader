@@ -26,7 +26,6 @@ site, patch and hooked function against the EA exe.
 | `ms_game_api.h` | generated: the game offsets, functions, globals and detour signatures the mod uses |
 | `msstubs.asm` | generated: the per-story access stubs |
 | `ms_patches.h` | generated: the byte patches |
-| `simsmod.h` | the loader interface |
 | `data/` | the story button art |
 
 ## What to report

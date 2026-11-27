@@ -13,11 +13,11 @@ set /a VMAJ=VMAJ+0, VMIN=VMIN+0, VPAT=VPAT+0
 >> build\version.h echo #define VER_PATCH %VPAT%
 >> build\version.h echo #define VER_STRING "%V%"
 rc /nologo /i build /fo build\version.res version.rc || exit /b 1
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /wd4996 /Fobuild\ visitlots.cpp LotVisit.cpp LotVisitText.cpp || exit /b 1
+cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /Fobuild\ visitlots.cpp LotVisit.cpp LotVisitText.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\visit_lots_steam.dll build\visitlots.obj build\LotVisit.obj build\LotVisitText.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\visit_lots_steam.dll (version %V%)
 if not exist build\ea mkdir build\ea
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /wd4996 /DGAME_EA=1 /Fobuild\ea\ visitlots.cpp LotVisit.cpp LotVisitText.cpp || exit /b 1
+cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /DGAME_EA=1 /Fobuild\ea\ visitlots.cpp LotVisit.cpp LotVisitText.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\ea\visit_lots_ea.dll build\ea\visitlots.obj build\ea\LotVisit.obj build\ea\LotVisitText.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\ea\visit_lots_ea.dll (version %V%)
 if not exist game_addr_cc.h (
@@ -27,7 +27,7 @@ if not exist game_addr_cc.h (
 rem Complete Collection: built with the small runtime and standard library in ..\..\rt98 in place of Visual
 rem Studio's, so the one DLL runs on Windows 98 / XP as well as on newer Windows (..\..\rt98\README.md)
 if not exist build\cc mkdir build\cc
-cl /nologo /Brepro /c /O2 /Oy- /std:c++17 /W3 /wd4996 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 /DGAME_CC=1 /Fobuild\cc\ visitlots.cpp LotVisit.cpp LotVisitText.cpp ..\..\rt98\rt98.cpp || exit /b 1
+cl /nologo /Brepro /c /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 /DGAME_CC=1 /Fobuild\cc\ visitlots.cpp LotVisit.cpp LotVisitText.cpp ..\..\rt98\rt98.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /NODEFAULTLIB /ENTRY:_DllMainCRTStartup /OPT:REF /OPT:ICF /OUT:build\cc\visit_lots_cc.dll build\cc\visitlots.obj build\cc\LotVisit.obj build\cc\LotVisitText.obj build\version.res build\cc\rt98.obj kernel32.lib user32.lib || exit /b 1
 editbin /nologo /SUBSYSTEM:WINDOWS,4.0 /OSVERSION:4.0 build\cc\visit_lots_cc.dll >nul 2>&1
 echo built build\cc\visit_lots_cc.dll (version %V%)
