@@ -13,6 +13,7 @@
 #include "exe.h"
 #include "simsmod.h"
 #include "exe_identity.h"
+#include "options.h"
 
 namespace orig { unsigned int base = 0x400000; unsigned int delta = 0; }
 
@@ -204,6 +205,7 @@ static void LoadMods()
     s_api.exeBase = orig::base; s_api.exeDelta = orig::delta; s_api.exeDir = s_szExeDir;
     s_api.Log = Log; s_api.SigCheck = Api_SigCheck; s_api.Detour = Api_Detour; s_api.WriteCode = Detour_WriteCode;
     s_api.gameBuild = s_pBuild->id;
+    Options_Init(s_szExeDir, &s_api);
 
     char pattern[MAX_PATH];
     _snprintf_s(pattern, sizeof pattern, _TRUNCATE, "%s\\mods\\*.dll", s_szExeDir);

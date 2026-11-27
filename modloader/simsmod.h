@@ -35,7 +35,43 @@ struct SimsLoaderApi
 
     // newer loaders only: read it through SimsMod_GetGame
     unsigned int gameBuild;     // SIMSMOD_GAME_* the game is
+
+    // newer loaders only (check SimsMod_HasOptions): mod options, kept in one ini file (mods\options.ini, section =
+    // the mod, key = the option) and shown by the options popup mod. Values are ints: a bool is 0 / 1, a choice the
+    // index into its list. The loader copies everything RegisterOption is given.
+    // Registers an option (again: updates its description and keeps its value) and returns its value: the saved one,
+    // clamped to the option's range, else the default. onChange (may be 0) is called after every change of the value.
+    int (*RegisterOption)(const struct SimsModOption *pOpt, void (*onChange)(const char *mod, const char *key, int value, void *ctx),
+                          void *ctx);
+    int (*GetOption)(const char *mod, const char *key, int fallback);               // fallback: not registered
+    // Sets a registered option (clamped), saves the ini and calls its onChange. False: no such option.
+    bool (*SetOption)(const char *mod, const char *key, int value);
+    // every registered option, in registration order (for the options popup); 0 past the end
+    int (*OptionCount)();
+    const struct SimsModOption *(*OptionAt)(int index, int *pValue);
 };
+
+// an option of a mod (RegisterOption)
+#define SIMSMOD_OPT_BOOL    0   // a checkbox: 0 / 1
+#define SIMSMOD_OPT_INT     1   // a number from min to max, changed by step
+#define SIMSMOD_OPT_CHOICE  2   // one of choices[0 .. nChoices - 1]
+struct SimsModOption
+{
+    const char *mod;            // the mod's name (ini section), e.g. "seasons"
+    const char *key;            // the option's name (ini key), e.g. "season_length"
+    const char *label;          // shown in the popup, e.g. "Days per season"
+    const char *help;           // a longer explanation (tooltip), may be 0
+    int type;                   // SIMSMOD_OPT_*
+    int def;                    // default value
+    int min, max, step;         // SIMSMOD_OPT_INT
+    const char *const *choices; // SIMSMOD_OPT_CHOICE: the names shown
+    int nChoices;
+};
+
+inline bool SimsMod_HasOptions(const struct SimsLoaderApi *api)
+{
+    return api->size > offsetof(SimsLoaderApi, OptionAt);
+}
 
 // game builds (bits, also used by SimsMod_Games)
 #define SIMSMOD_GAME_LEGACY     0x1u    // The Sims Legacy Collection 1.10.7.0 (Steam)
