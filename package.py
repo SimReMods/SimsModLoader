@@ -36,6 +36,7 @@ PACKAGES = {
     'multistory': ('README-MULTISTORY.txt', ('steam', 'ea'), ''),
     'eyedropper': ('README-EYEDROPPER.txt', ('steam', 'ea', 'cc'), ''),
     'all_cheats': ('README-ALLCHEATS.txt', ('steam', 'ea', 'cc'), ''),
+    'util_tatt_outofbounds': ('README-TATT.txt', ('steam', 'ea', 'cc'), ''),
     # the Seasons installer (github.com/SimReMods/Seasons) downloads these; players install that, not these zips
     'seasons': ('README-SEASONS.txt', ('steam', 'ea', 'cc'), '-DO-NOT-DOWNLOAD'),
 }
@@ -91,7 +92,7 @@ def write_zip(out, files, readme_name, readme):
 LOADER_98XP = ('modloader_98_xp.zip', 'README-98XP.txt',
                {'gimex_loader.dll': os.path.join(ROOT, 'modloader', 'build', '98', 'gimex.dll')})
 # Complete Collection builds that run on Windows 98 / XP (built with rt98): their README gets {WIN98XP}
-MODS_98XP = ('visit_lots', 'eyedropper', 'seasons')
+MODS_98XP = ('visit_lots', 'eyedropper', 'seasons', 'util_tatt_outofbounds')
 WIN98XP_NOTE = ('Windows 98 / XP: winmm.dll needs Windows 7 or newer. Install this zip, then follow the README of\n'
                 'modloader_98_xp.zip (the loader for older Windows).\n')
 

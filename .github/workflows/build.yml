@@ -88,6 +88,10 @@ jobs:
         shell: cmd
         run: mods\mod_options\build.bat
 
+      - name: Build util_tatt_outofbounds
+        shell: cmd
+        run: mods\util_tatt_outofbounds\build.bat
+
       - name: Package
         shell: pwsh
         run: |
