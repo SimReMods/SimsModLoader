@@ -23,6 +23,8 @@ extern "C" {
 
 int _fltused = 0x9875;
 
+static unsigned long long UDivMod(unsigned long long n, unsigned long long d, unsigned long long *pRem);
+
 // ---- memory and strings (asm bodies: the compiler would turn a C loop back into a call to the same function) ----
 #pragma function(memcpy, memset, memmove, memcmp, strlen, strcmp, strcpy, strcat)
 
@@ -233,6 +235,34 @@ long __cdecl strtol(const char *s, char **end, int base)
 }
 
 int __cdecl atoi(const char *s) { return (int)strtol(s, 0, 10); }
+
+// ---- rand (Visual C++'s formula, one sequence for the process) and time ----
+static unsigned s_nRandSeed = 1;
+void __cdecl srand(unsigned seed) { s_nRandSeed = seed; }
+int __cdecl rand()
+{
+    s_nRandSeed = s_nRandSeed * 214013u + 2531011u;
+    return (int)((s_nRandSeed >> 16) & 0x7fff);
+}
+
+// seconds since 1970-01-01 UTC (FILETIME: 100 ns steps since 1601)
+long long __cdecl _time64(long long *pt)
+{
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    unsigned long long t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    long long r = (long long)UDivMod(t - 116444736000000000ull, 10000000ull, 0);
+    if (pt)
+        *pt = r;
+    return r;
+}
+long __cdecl _time32(long *pt)
+{
+    long r = (long)_time64(0);
+    if (pt)
+        *pt = r;
+    return r;
+}
 
 // ---- heap ----
 void *__cdecl malloc(size_t n) { return HeapAlloc(GetProcessHeap(), 0, n ? n : 1); }
