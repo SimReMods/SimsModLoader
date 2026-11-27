@@ -3,22 +3,30 @@
 // on every change. When the game folder is not writable (an EA app install in Program Files) the file lives next to
 // mod.log in Saved Games\Electronic Arts\The Sims 25.
 #include <windows.h>
-#include <shlobj.h>
 #include <stdio.h>
 #include <string.h>
-#include <string>
-#include <vector>
+#include <stdlib.h>
 #include "simsmod.h"
 #include "log.h"
 #include "options.h"
 
 namespace
 {
+    // plain C memory (no STL): the Windows 98 build of the loader has no C++ library
+    char *Dup(const char *psz)
+    {
+        size_t n = strlen(psz) + 1;
+        char *p = (char *)malloc(n);
+        if (p)
+            memcpy(p, psz, n);
+        return p;
+    }
+
     struct Option
     {
-        std::string mod, key, label, help;
-        std::vector<std::string> choices;
-        std::vector<const char *> choicePtrs;
+        char *mod, *key, *label, *help;
+        char **choices;
+        int nChoices;
         SimsModOption desc;                     // points into the strings above
         int value;
         void (*onChange)(const char *, const char *, int, void *);
@@ -26,7 +34,8 @@ namespace
     };
 
     CRITICAL_SECTION s_cs;
-    std::vector<Option *> s_Options;
+    Option **s_ppOptions;
+    int s_nOptions, s_nCap;
     char s_szIni[MAX_PATH];
 
     struct Lock
@@ -45,18 +54,26 @@ namespace
         return true;
     }
 
+    void FreeStrings(Option &o)
+    {
+        free(o.mod); free(o.key); free(o.label); free(o.help);
+        for (int i = 0; i < o.nChoices; i++)
+            free(o.choices[i]);
+        free(o.choices);
+        o.mod = o.key = o.label = o.help = 0;
+        o.choices = 0;
+        o.nChoices = 0;
+    }
+
     // the descriptor of o, pointing at o's own copies of the strings
     void Rebuild(Option &o)
     {
-        o.choicePtrs.clear();
-        for (const std::string &s : o.choices)
-            o.choicePtrs.push_back(s.c_str());
-        o.desc.mod = o.mod.c_str();
-        o.desc.key = o.key.c_str();
-        o.desc.label = o.label.c_str();
-        o.desc.help = o.help.empty() ? 0 : o.help.c_str();
-        o.desc.choices = o.choicePtrs.empty() ? 0 : o.choicePtrs.data();
-        o.desc.nChoices = (int)o.choicePtrs.size();
+        o.desc.mod = o.mod;
+        o.desc.key = o.key;
+        o.desc.label = o.label;
+        o.desc.help = o.help && o.help[0] ? o.help : 0;
+        o.desc.choices = o.nChoices ? o.choices : 0;
+        o.desc.nChoices = o.nChoices;
     }
 
     int Clamp(const SimsModOption &d, int v)
@@ -72,9 +89,9 @@ namespace
 
     Option *Find(const char *pszMod, const char *pszKey)
     {
-        for (Option *p : s_Options)
-            if (!_stricmp(p->mod.c_str(), pszMod) && !_stricmp(p->key.c_str(), pszKey))
-                return p;
+        for (int i = 0; i < s_nOptions; i++)
+            if (!_stricmp(s_ppOptions[i]->mod, pszMod) && !_stricmp(s_ppOptions[i]->key, pszKey))
+                return s_ppOptions[i];
         return 0;
     }
 
@@ -82,7 +99,7 @@ namespace
     {
         char sz[16];
         _snprintf_s(sz, sizeof sz, _TRUNCATE, "%d", o.value);
-        if (!WritePrivateProfileStringA(o.mod.c_str(), o.key.c_str(), sz, s_szIni))
+        if (!WritePrivateProfileStringA(o.mod, o.key, sz, s_szIni))
             Log("options: could not write %s (error %lu)", s_szIni, GetLastError());
     }
 
@@ -96,16 +113,32 @@ namespace
         bool bNew = !p;
         if (bNew)
         {
-            p = new Option;
-            s_Options.push_back(p);
+            if (s_nOptions == s_nCap)
+            {
+                int nCap = s_nCap ? s_nCap * 2 : 16;
+                Option **pp = (Option **)realloc(s_ppOptions, nCap * sizeof(Option *));
+                if (!pp)
+                    return pOpt->def;
+                s_ppOptions = pp;
+                s_nCap = nCap;
+            }
+            p = (Option *)calloc(1, sizeof(Option));
+            if (!p)
+                return pOpt->def;
+            s_ppOptions[s_nOptions++] = p;
         }
-        p->mod = pOpt->mod;
-        p->key = pOpt->key;
-        p->label = pOpt->label ? pOpt->label : pOpt->key;
-        p->help = pOpt->help ? pOpt->help : "";
-        p->choices.clear();
-        for (int i = 0; pOpt->type == SIMSMOD_OPT_CHOICE && pOpt->choices && i < pOpt->nChoices; i++)
-            p->choices.push_back(pOpt->choices[i] ? pOpt->choices[i] : "");
+        else
+            FreeStrings(*p);
+        p->mod = Dup(pOpt->mod);
+        p->key = Dup(pOpt->key);
+        p->label = Dup(pOpt->label ? pOpt->label : pOpt->key);
+        p->help = Dup(pOpt->help ? pOpt->help : "");
+        if (pOpt->type == SIMSMOD_OPT_CHOICE && pOpt->choices && pOpt->nChoices > 0)
+        {
+            p->choices = (char **)calloc(pOpt->nChoices, sizeof(char *));
+            for (int i = 0; p->choices && i < pOpt->nChoices; i++)
+                p->choices[p->nChoices++] = Dup(pOpt->choices[i] ? pOpt->choices[i] : "");
+        }
         p->desc = *pOpt;
         if (p->desc.type == SIMSMOD_OPT_INT && p->desc.step <= 0)
             p->desc.step = 1;
@@ -116,7 +149,7 @@ namespace
         {
             // the saved value, else the default (a missing key reads as the default)
             const int kMissing = (int)0x80000001;
-            int v = (int)GetPrivateProfileIntA(p->mod.c_str(), p->key.c_str(), kMissing, s_szIni);
+            int v = (int)GetPrivateProfileIntA(p->mod, p->key, kMissing, s_szIni);
             p->value = Clamp(p->desc, v == kMissing ? p->desc.def : v);
         }
         else
@@ -135,7 +168,7 @@ namespace
     {
         void (*onChange)(const char *, const char *, int, void *) = 0;
         void *ctx = 0;
-        std::string mod, key;
+        char mod[128], key[128];
         int v;
         {
             Lock lock;
@@ -149,29 +182,29 @@ namespace
             Save(*p);
             onChange = p->onChange;
             ctx = p->ctx;
-            mod = p->mod;
-            key = p->key;
+            lstrcpynA(mod, p->mod, sizeof mod);
+            lstrcpynA(key, p->key, sizeof key);
         }
-        Log("option %s.%s = %d", mod.c_str(), key.c_str(), v);
+        Log("option %s.%s = %d", mod, key, v);
         if (onChange)
-            onChange(mod.c_str(), key.c_str(), v, ctx);       // outside the lock: it may read options
+            onChange(mod, key, v, ctx);                     // outside the lock: it may read options
         return true;
     }
 
     int __cdecl Api_OptionCount()
     {
         Lock lock;
-        return (int)s_Options.size();
+        return s_nOptions;
     }
 
     const SimsModOption *__cdecl Api_OptionAt(int i, int *pValue)
     {
         Lock lock;
-        if (i < 0 || i >= (int)s_Options.size())
+        if (i < 0 || i >= s_nOptions)
             return 0;
         if (pValue)
-            *pValue = s_Options[i]->value;
-        return &s_Options[i]->desc;
+            *pValue = s_ppOptions[i]->value;
+        return &s_ppOptions[i]->desc;
     }
 }
 
@@ -184,17 +217,9 @@ void Options_Init(const char *pszExeDir, SimsLoaderApi *pApi)
     if (!Writable(s_szIni))
     {
         // the game folder is read-only for the game: next to the fallback mod.log
-        PWSTR pszSaved = 0;
-        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_CREATE, 0, &pszSaved)))
-        {
-            char dir[MAX_PATH];
-            _snprintf_s(dir, sizeof dir, _TRUNCATE, "%ls\\Electronic Arts", pszSaved);
-            CreateDirectoryA(dir, 0);
-            _snprintf_s(s_szIni, sizeof s_szIni, _TRUNCATE, "%ls\\Electronic Arts\\The Sims 25\\options.ini", pszSaved);
-            _snprintf_s(dir, sizeof dir, _TRUNCATE, "%ls\\Electronic Arts\\The Sims 25", pszSaved);
-            CreateDirectoryA(dir, 0);
-        }
-        CoTaskMemFree(pszSaved);
+        char dir[MAX_PATH];
+        if (Log_SavedGamesDir(dir, sizeof dir))
+            _snprintf_s(s_szIni, sizeof s_szIni, _TRUNCATE, "%s\\options.ini", dir);
         Log("options: the mods folder is not writable, options are kept in %s", s_szIni);
     }
     pApi->RegisterOption = Api_RegisterOption;

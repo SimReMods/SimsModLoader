@@ -51,11 +51,13 @@ static void FindTextSection()
 
 static const char *ModuleNameOf(const void *p, char *buf, unsigned len)
 {
-    HMODULE h = 0;
-    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)p, &h) && h)
+    // the allocation an address lies in starts at its module's base (VirtualQuery: also on Windows 98, which has no
+    // GetModuleHandleEx)
+    MEMORY_BASIC_INFORMATION mbi;
+    HMODULE h = VirtualQuery(p, &mbi, sizeof mbi) ? (HMODULE)mbi.AllocationBase : 0;
+    char path[MAX_PATH];
+    if (h && GetModuleFileNameA(h, path, MAX_PATH))
     {
-        char path[MAX_PATH];
-        GetModuleFileNameA(h, path, MAX_PATH);
         const char *s = strrchr(path, '\\');
         _snprintf_s(buf, len, _TRUNCATE, "%s+0x%x", s ? s + 1 : path, (unsigned)((const char *)p - (const char *)h));
     }

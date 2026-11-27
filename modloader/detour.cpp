@@ -61,9 +61,22 @@ static unsigned char *AllocTrampoline()
 // because nothing that may take the heap lock can be called once another thread is frozen.
 struct Frozen { HANDLE h[256]; unsigned n; };
 
+// OpenThread is missing on Windows 95 / 98: there the code is written without suspending anything (mods start while
+// the game initialises, before it has threads of its own that run game code)
+typedef HANDLE(WINAPI *PFN_OpenThread)(DWORD, BOOL, DWORD);
+static PFN_OpenThread s_pOpenThread;
+static bool s_bOpenThreadLooked;
+
 static void FreezeOthers(Frozen &f)
 {
     f.n = 0;
+    if (!s_bOpenThreadLooked)
+    {
+        s_pOpenThread = (PFN_OpenThread)GetProcAddress(GetModuleHandleA("kernel32.dll"), "OpenThread");
+        s_bOpenThreadLooked = true;
+    }
+    if (!s_pOpenThread)
+        return;
     HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (hSnap == INVALID_HANDLE_VALUE) return;
     THREADENTRY32 te; te.dwSize = sizeof te;
@@ -71,7 +84,7 @@ static void FreezeOthers(Frozen &f)
     for (BOOL ok = Thread32First(hSnap, &te); ok && f.n < 256; ok = Thread32Next(hSnap, &te))
     {
         if (te.th32OwnerProcessID != pid || te.th32ThreadID == tid) continue;
-        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+        HANDLE h = s_pOpenThread ? s_pOpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID) : 0;
         if (h) f.h[f.n++] = h;
     }
     CloseHandle(hSnap);
