@@ -84,6 +84,10 @@ jobs:
         shell: cmd
         run: mods\all_cheats\build.bat
 
+      - name: Build mod_options
+        shell: cmd
+        run: mods\mod_options\build.bat
+
       - name: Package
         shell: pwsh
         run: |
