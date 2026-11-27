@@ -176,6 +176,16 @@ void Loader_OnAttach(void *hThisDll)
     Log_Init(s_szExeDir);
     char self[MAX_PATH];
     GetModuleFileNameA((HMODULE)hThisDll, self, MAX_PATH);
+    // One loader per game: with both winmm.dll and the Windows 98 loader (gimex.dll) in the game folder, the one that
+    // starts second only forwards its calls, so the mods are not loaded twice. The mutex is per process and stays open.
+    char szMutex[64];
+    _snprintf_s(szMutex, sizeof szMutex, _TRUNCATE, "SimsModLoader-%lu", GetCurrentProcessId());
+    if (CreateMutexA(0, FALSE, szMutex) && GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        InterlockedExchange(&s_nState, 3);
+        Log("==== second loader %s: another mod loader already runs in this game, this one only forwards its calls", self);
+        return;
+    }
     Log("==== loader attached: %s (pid %lu)", self, GetCurrentProcessId());
     FindTextSection();
     if (!CheckExeIdentity()) return;

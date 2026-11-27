@@ -8,6 +8,8 @@ platform: steam = The Sims Legacy Collection from Steam, ea = the same from the 
 Each zip holds the loader (winmm.dll), mods/<mod>_<platform>.dll, the mod's data and its README, filled in for that game
 and with the version (--version, else the MOD_VERSION environment variable, else 0.0.0) on its first line.
 
+modloader_98_xp.zip: the loader for Windows 98 / XP (gimex_loader.dll, Complete Collection only) and its README.
+
 The names carry no version, so .../releases/latest/download/<name> always gets the newest release.
 
 Run after the build.bat files. Entry names use forward slashes; files are added in sorted order with a fixed
@@ -60,7 +62,8 @@ def readme_text(template, mod, platform, version):
     game = PLATFORMS[platform][1]
     text = open(os.path.join(ROOT, 'release', template), encoding='utf-8').read()
     cracked = '' if platform == 'cc' else '; cracked versions are not supported'   # the Legacy builds only
-    for key, value in (('{VERSION}', version), ('{GAME_UPPER}', game.upper()), ('{GAME}', game), ('{CRACKED}', cracked),
+    win98 = WIN98XP_NOTE if platform == 'cc' and mod in MODS_98XP else ''
+    for key, value in (('{WIN98XP}', win98), ('{VERSION}', version), ('{GAME_UPPER}', game.upper()), ('{GAME}', game), ('{CRACKED}', cracked),
                        ('{DLL}', '%s_%s.dll' % (mod, platform))):
         text = text.replace(key, value)
     return text.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8')
@@ -84,6 +87,15 @@ def write_zip(out, files, readme_name, readme):
     print('wrote', out)
 
 
+# the Windows 98 / XP loader: gimex_loader.dll (modloader/build/98/gimex.dll, renamed by the player to gimex.dll)
+LOADER_98XP = ('modloader_98_xp.zip', 'README-98XP.txt',
+               {'gimex_loader.dll': os.path.join(ROOT, 'modloader', 'build', '98', 'gimex.dll')})
+# Complete Collection builds that run on Windows 98 / XP (built with rt98): their README gets {WIN98XP}
+MODS_98XP = ('visit_lots', 'eyedropper', 'seasons')
+WIN98XP_NOTE = ('Windows 98 / XP: winmm.dll needs Windows 7 or newer. Install this zip, then follow the README of\n'
+                'modloader_98_xp.zip (the loader for older Windows).\n')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--version', default=os.environ.get('MOD_VERSION') or '0.0.0')
@@ -94,6 +106,8 @@ def main():
         for platform in platforms:
             jobs.append(('%s_%s%s.zip' % (mod, platform, suffix), collect(mod, platform, readme), readme,
                          readme_text(readme, mod, platform, version)))
+    name, readme, files = LOADER_98XP
+    jobs.append((name, files, readme, readme_text(readme, 'modloader', 'cc', version)))
     missing = [p for _, files, _, _ in jobs for p in files.values() if not os.path.isfile(p)]
     if missing:
         sys.exit('missing (run the build.bat files first): ' + ', '.join(missing))

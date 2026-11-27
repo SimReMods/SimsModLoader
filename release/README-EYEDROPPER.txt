@@ -25,4 +25,4 @@ Uninstall: delete these files from the game folder:
   mod.log (if present)
 Then delete the UIGraphics\Eyedropper folder, and the mods folder if nothing else is in it.
 
-If you report a problem, attach mod.log from the game folder.
+{WIN98XP}If you report a problem, attach mod.log from the game folder.

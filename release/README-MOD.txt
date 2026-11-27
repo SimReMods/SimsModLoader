@@ -32,4 +32,4 @@ Uninstall only while your Sims are at home, not in the middle of a visit. Delete
   mod.log (if present)
 Then delete the mods folder if nothing else is in it.
 
-If you report a problem, attach mod.log from the game folder.
+{WIN98XP}If you report a problem, attach mod.log from the game folder.

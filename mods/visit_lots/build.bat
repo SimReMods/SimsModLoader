@@ -24,14 +24,10 @@ if not exist game_addr_cc.h (
     echo skipped build\cc\visit_lots_cc.dll: game_addr_cc.h not present
     exit /b 0
 )
+rem Complete Collection: built with the small runtime and standard library in ..\..\rt98 in place of Visual
+rem Studio's, so the one DLL runs on Windows 98 / XP as well as on newer Windows (..\..\rt98\README.md)
 if not exist build\cc mkdir build\cc
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /wd4996 /DGAME_CC=1 /Fobuild\cc\ visitlots.cpp LotVisit.cpp LotVisitText.cpp || exit /b 1
-link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\cc\visit_lots_cc.dll build\cc\visitlots.obj build\cc\LotVisit.obj build\cc\LotVisitText.obj build\version.res kernel32.lib user32.lib || exit /b 1
+cl /nologo /Brepro /c /O2 /Oy- /std:c++17 /W3 /wd4996 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 /DGAME_CC=1 /Fobuild\cc\ visitlots.cpp LotVisit.cpp LotVisitText.cpp ..\..\rt98\rt98.cpp || exit /b 1
+link /nologo /Brepro /DLL /MACHINE:X86 /NODEFAULTLIB /ENTRY:_DllMainCRTStartup /OPT:REF /OPT:ICF /OUT:build\cc\visit_lots_cc.dll build\cc\visitlots.obj build\cc\LotVisit.obj build\cc\LotVisitText.obj build\version.res build\cc\rt98.obj kernel32.lib user32.lib || exit /b 1
+editbin /nologo /SUBSYSTEM:WINDOWS,4.0 /OSVERSION:4.0 build\cc\visit_lots_cc.dll >nul 2>&1
 echo built build\cc\visit_lots_cc.dll (version %V%)
-rem Windows 98 (Complete Collection): the same sources with the small runtime and standard library in ..\..\rt98 in place
-rem of Visual Studio's (..\..\rt98\README.md)
-if not exist build\98 mkdir build\98
-cl /nologo /Brepro /c /O2 /Oy- /std:c++17 /W3 /wd4996 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 /DGAME_CC=1 /Fobuild\98\ visitlots.cpp LotVisit.cpp LotVisitText.cpp ..\..\rt98\rt98.cpp || exit /b 1
-link /nologo /Brepro /DLL /MACHINE:X86 /NODEFAULTLIB /ENTRY:_DllMainCRTStartup /OPT:REF /OPT:ICF /OUT:build\98\visit_lots_cc.dll build\98\visitlots.obj build\98\LotVisit.obj build\98\LotVisitText.obj build\98\rt98.obj build\version.res kernel32.lib user32.lib || exit /b 1
-editbin /nologo /SUBSYSTEM:WINDOWS,4.0 /OSVERSION:4.0 build\98\visit_lots_cc.dll >nul 2>&1
-echo built build\98\visit_lots_cc.dll (version %V%)
