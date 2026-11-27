@@ -92,11 +92,15 @@ jobs:
         shell: cmd
         run: mods\util_tatt_outofbounds\build.bat
 
+      - name: Build seasons_autoupdater
+        shell: cmd
+        run: mods\seasons_autoupdater\build.bat
+
       - name: Package
         shell: pwsh
         run: |
           python package.py --version "$env:MOD_VERSION"     # one zip per mod per game; the version heads each README
-          Get-FileHash dist\*.zip, modloader\build\winmm.dll, modloader\build\98\gimex.dll, mods\*\build\*_steam.dll, mods\*\build\ea\*.dll, mods\*\build\cc\*.dll -Algorithm SHA256 |
+          Get-FileHash dist\*.zip, modloader\build\winmm.dll, modloader\build\98\gimex.dll, mods\*\build\*_steam.dll, mods\*\build\ea\*.dll, mods\*\build\cc\*.dll, mods\seasons_autoupdater\build\*.dll -Algorithm SHA256 |
             Format-Table Hash, Path -AutoSize | Out-String -Width 300
 
       - uses: actions/upload-artifact@v4

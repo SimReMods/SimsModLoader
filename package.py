@@ -44,6 +44,10 @@ ALL_GAMES = {
     'seasons': 'README-SEASONS.txt',
     'util_tatt_outofbounds': 'README-TATT.txt',
 }
+# one DLL for every game (no suffix) shipped in a mod's ALL_GAMES zip: mods/<name>/build/<name>.dll
+ALL_GAMES_EXTRA = {
+    'seasons': ('seasons_autoupdater',),
+}
 
 
 def collect_all_games(mod):
@@ -51,6 +55,8 @@ def collect_all_games(mod):
     for platform, (sub, _) in PLATFORMS.items():
         dll = '%s_%s.dll' % (mod, platform)
         files['mods/' + dll] = os.path.join(ROOT, 'mods', mod, 'build', sub, dll)
+    for extra in ALL_GAMES_EXTRA.get(mod, ()):
+        files['mods/%s.dll' % extra] = os.path.join(ROOT, 'mods', extra, 'build', '%s.dll' % extra)
     return files
 
 

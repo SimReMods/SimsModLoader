@@ -15,3 +15,6 @@ Contents:
   mods\seasons_ea.dll           the mod for the Legacy Collection from the EA app
   mods\seasons_cc.dll           the mod for the Complete Collection
 The loader loads the one for the running game and skips the other two.
+  mods\seasons_autoupdater.dll  at start, checks GitHub for a newer Seasons release and offers to open its download
+                                page - only if autoupdater.txt is in the game folder (the installer creates it when
+                                the player opts in), and only on Windows 7 or newer
