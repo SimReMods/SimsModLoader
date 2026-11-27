@@ -1,8 +1,8 @@
 """Assemble the release zips from the built DLLs, the mods' data and the release READMEs: one zip per mod per game.
 
     python package.py [--version 1.2.3]   -> dist/<mod>_<platform>.zip, e.g. eyedropper_steam.zip, eyedropper_ea.zip,
-                                             eyedropper_cc.zip; seasons_<platform>-DO-NOT-DOWNLOAD.zip (for the Seasons
-                                             installer, not for players)
+                                             eyedropper_cc.zip; <mod>-DO-NOT-DOWNLOAD.zip for every game in one (ALL_GAMES:
+                                             seasons, util_tatt_outofbounds; for installers, not for players)
 
 platform: steam = The Sims Legacy Collection from Steam, ea = the same from the EA app, cc = The Sims Complete Collection.
 Each zip holds the loader (winmm.dll), mods/<mod>_<platform>.dll, the mod's data and its README, filled in for that game
@@ -36,10 +36,22 @@ PACKAGES = {
     'multistory': ('README-MULTISTORY.txt', ('steam', 'ea'), ''),
     'eyedropper': ('README-EYEDROPPER.txt', ('steam', 'ea', 'cc'), ''),
     'all_cheats': ('README-ALLCHEATS.txt', ('steam', 'ea', 'cc'), ''),
-    'util_tatt_outofbounds': ('README-TATT.txt', ('steam', 'ea', 'cc'), ''),
-    # the Seasons installer (github.com/SimReMods/Seasons) downloads these; players install that, not these zips
-    'seasons': ('README-SEASONS.txt', ('steam', 'ea', 'cc'), '-DO-NOT-DOWNLOAD'),
 }
+
+# mods shipped as one <mod>-DO-NOT-DOWNLOAD.zip for every game: the loader, every game's DLL (the loader loads the one
+# for the running game) and the README. For installers (seasons: github.com/SimReMods/Seasons), not for players.
+ALL_GAMES = {
+    'seasons': 'README-SEASONS.txt',
+    'util_tatt_outofbounds': 'README-TATT.txt',
+}
+
+
+def collect_all_games(mod):
+    files = {'winmm.dll': os.path.join(ROOT, 'modloader', 'build', 'winmm.dll')}
+    for platform, (sub, _) in PLATFORMS.items():
+        dll = '%s_%s.dll' % (mod, platform)
+        files['mods/' + dll] = os.path.join(ROOT, 'mods', mod, 'build', sub, dll)
+    return files
 
 
 def collect(mod, platform, readme):
@@ -92,7 +104,7 @@ def write_zip(out, files, readme_name, readme):
 LOADER_98XP = ('modloader_98_xp.zip', 'README-98XP.txt',
                {'gimex_loader.dll': os.path.join(ROOT, 'modloader', 'build', '98', 'gimex.dll')})
 # Complete Collection builds that run on Windows 98 / XP (built with rt98): their README gets {WIN98XP}
-MODS_98XP = ('visit_lots', 'eyedropper', 'seasons', 'util_tatt_outofbounds')
+MODS_98XP = ('visit_lots', 'eyedropper', 'seasons')
 WIN98XP_NOTE = ('Windows 98 / XP: winmm.dll needs Windows 7 or newer. Install this zip, then follow the README of\n'
                 'modloader_98_xp.zip (the loader for older Windows).\n')
 
@@ -109,6 +121,8 @@ def main():
                          readme_text(readme, mod, platform, version)))
     name, readme, files = LOADER_98XP
     jobs.append((name, files, readme, readme_text(readme, 'modloader', 'cc', version)))
+    for mod, readme in ALL_GAMES.items():
+        jobs.append(('%s-DO-NOT-DOWNLOAD.zip' % mod, collect_all_games(mod), readme, readme_text(readme, mod, 'cc', version)))
     missing = [p for _, files, _, _ in jobs for p in files.values() if not os.path.isfile(p)]
     if missing:
         sys.exit('missing (run the build.bat files first): ' + ', '.join(missing))

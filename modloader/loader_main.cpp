@@ -211,6 +211,24 @@ static void ModStem(const char *pszFile, char *pszStem, unsigned len, bool *pbSu
     }
 }
 
+// The game a _steam / _ea / _cc file name is for (SIMSMOD_GAME_*), 0 without a suffix
+static unsigned SuffixGame(const char *pszFile)
+{
+    char sz[MAX_PATH];
+    lstrcpynA(sz, pszFile, MAX_PATH);
+    char *dot = strrchr(sz, '.');
+    if (dot) *dot = 0;
+    static const struct { const char *psz; unsigned game; } s_Suffixes[] = {
+        { "_steam", SIMSMOD_GAME_LEGACY }, { "_ea", SIMSMOD_GAME_LEGACY_EA }, { "_cc", SIMSMOD_GAME_COMPLETE } };
+    size_t n = strlen(sz);
+    for (const auto &s : s_Suffixes)
+    {
+        size_t k = strlen(s.psz);
+        if (n > k && !_stricmp(sz + n - k, s.psz)) return s.game;
+    }
+    return 0;
+}
+
 static void LoadMods()
 {
     s_api.size = sizeof s_api; s_api.version = SIMSMOD_API_VERSION;
@@ -265,6 +283,14 @@ static void LoadMods()
     for (int i = 0; i < n; ++i)
     {
         if (bSkip[i]) continue;
+        // a build for another game (a zip with every game's DLL): not loaded at all, as the Legacy builds do not
+        // load on Windows 98 / XP
+        unsigned suffixGame = SuffixGame(names[i]);
+        if (suffixGame && !(suffixGame & s_pBuild->id))
+        {
+            Log("mod %s: for another game version, not loaded", names[i]);
+            continue;
+        }
         char path[MAX_PATH];
         _snprintf_s(path, sizeof path, _TRUNCATE, "%s\\mods\\%s", s_szExeDir, names[i]);
         HMODULE h = LoadLibraryA(path);

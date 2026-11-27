@@ -1,4 +1,5 @@
-Seasons mod {VERSION} for {GAME} - the engine part of "The Sims: Seasons".
+Seasons mod {VERSION} for The Sims Legacy Collection (Steam, EA app) and The Sims Complete Collection (2003) - the
+engine part of "The Sims: Seasons".
 
 DO NOT INSTALL THIS ZIP ON YOUR OWN. IT IS NOT A COMPLETE MOD.
 The files Seasons needs (objects, careers, clothes, art) and the installer are shipped in
@@ -9,5 +10,8 @@ the season icon and calendar next to the funds, raincoats, umbrellas and winter 
 Seasons objects, the ExpansionPack8 objects folder and the extra careers of ExpansionPack8\SeasonsCareers.iff.
 
 Contents:
-  winmm.dll                 the mod loader (a proxy of the system winmm.dll)
-  mods\{DLL}       the mod, for {GAME}
+  winmm.dll                     the mod loader (a proxy of the system winmm.dll)
+  mods\seasons_steam.dll        the mod for the Legacy Collection from Steam
+  mods\seasons_ea.dll           the mod for the Legacy Collection from the EA app
+  mods\seasons_cc.dll           the mod for the Complete Collection
+The loader loads the one for the running game and skips the other two.
