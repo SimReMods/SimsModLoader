@@ -140,6 +140,12 @@ static unsigned long long TextHash()
         }
         rel += bsz;
     }
+    for (unsigned f = 0; f < s_pBuild->nFree; ++f)          // bytes other tools patch (exe_identity.h)
+    {
+        const FreeBytes &fb = s_pBuild->pFree[f];
+        for (unsigned j = 0; j < fb.len; ++j)
+            if (fb.rva + j >= textRva && fb.rva + j < textRva + s_nText) mask[fb.rva + j - textRva] = 1;
+    }
     unsigned long long h = 0xcbf29ce484222325ull;
     for (unsigned i = 0; i < s_nText; ++i)
     {

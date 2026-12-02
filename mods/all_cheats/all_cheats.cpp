@@ -111,7 +111,24 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
 #endif
     const GenSig *pSig = FindSig(va);
     char why[160] = "no signature";
-    if (!pSig || !api->SigCheck(&pSig->sig, why, sizeof why))
+    bool bSig = pSig && api->SigCheck(&pSig->sig, why, sizeof why);
+#if GAME_CC
+    // the widescreen patcher's "enable all cheats" NOPs the jnz after the hooked bytes (75 04 -> 90 90): same function
+    static GenSig s_patched;
+    if (pSig && !bSig)
+    {
+        s_patched = *pSig;
+        s_patched.sig.bytes[5] = s_patched.sig.bytes[6] = 0x90;
+        char why2[160];
+        if (api->SigCheck(&s_patched.sig, why2, sizeof why2))
+        {
+            api->Log("[all_cheats] %s @ 0x%06x: cheats already enabled in Sims.exe (widescreen patcher)", pszFn, va);
+            pSig = &s_patched;
+            bSig = true;
+        }
+    }
+#endif
+    if (!bSig)
     {
         api->Log("[all_cheats] %s @ 0x%06x: SIGNATURE MISMATCH (%s): nothing patched", pszFn, va, why);
         return 2;
