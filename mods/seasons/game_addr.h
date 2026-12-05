@@ -82,6 +82,7 @@ GA_FN(TextureAtlasSet_Build,                        0x6a2e10)
 GA_FN(TerrainTileScratch__EmitQuad,                 0x6a5b80)
 GA_FN(GViewer_PointToTile,                          0x5e00e0)
 GA_FN(RenderContext__HitTestScreenPoint,            0x6456f0)
+GA_FN(RenderContext__LoadSprite,                    0x6463b0)    // VSpriteDecoder *(WallGraphicsCache *, int nSpriteId), thiscall
 GA_FN(cFixedWorld__GetWall,                         0x585a30)
 GA_FN(TileWalls__GetWallBetweenDir,                 0x63e0e0)
 GA_FN(ObjectIterator__ObjectIterator,               0x63d9b0)    // (House *, const CTilePt *, int)
@@ -222,3 +223,26 @@ GA_CODE(PDF_Built2,       0x5ac14d, 6, Neighbor__GetPersistentDataFields)
 // `pop ebp; ret 4`; edi = this) jump to the mod, which updates the season icon and returns for the function
 GA_CODE(UV_Tail1,         0x4f97d1, 5, cWinViewControl__UpdateViewFromCPState)
 GA_CODE(UV_Tail2,         0x4f97ee, 5, cWinViewControl__UpdateViewFromCPState)
+// ---- the Seasons charms (SeasonsCharms.cpp): spellbook count, charm page / "Unknown Charm", family spell bits OR ----
+GA_FN(CWinMagicBook__Init,                          0x494c90)    // patched inside
+GA_FN(CWinMagicBook__GetSpellDescription,           0x494a90)    // patched inside
+GA_FN(CWinMagicBook__GetSpellTitle,                 0x494b90)    // patched inside
+GA_FN(CWinMagicBook__UpdateDescription,             0x496270)    // patched inside
+GA_FN(Family__LoadSpellsForFamily,                  0x57a0e0)    // patched inside
+GA_FN(Family__DoStream,                             0x579760)    // patched inside: the only live copy of the save loop
+                                                                 // (Family::SaveSpellsForFamily 0x57a430 is never called)
+GA_CODE(MB_SpellCount,    0x495526, 10, CWinMagicBook__Init)
+GA_LABEL(MB_SpellCountNext, 0x495530, CWinMagicBook__Init)
+GA_CODE(MB_DescCharm,     0x494b18, 14, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmYes, 0x494b26, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmNo,  0x494b37, CWinMagicBook__GetSpellDescription)
+GA_CODE(MB_TitleCharm,    0x494c18, 14, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmYes, 0x494c26, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmNo, 0x494c37, CWinMagicBook__GetSpellTitle)
+GA_CODE(MB_PageImage,     0x496543, 15, CWinMagicBook__UpdateDescription)
+GA_LABEL(MB_PageNext,     0x496552, CWinMagicBook__UpdateDescription)
+GA_CODE(FAM_LoadSpells,   0x57a146, 10, Family__LoadSpellsForFamily)
+GA_LABEL(FAM_LoadSpellsEnd, 0x57a1bc, Family__LoadSpellsForFamily)
+// FAM_SaveSpells: the live save loop - here the copy inlined into Family::DoStream
+GA_CODE(FAM_SaveSpells,   0x579990, 6, Family__DoStream)
+GA_LABEL(FAM_SaveSpellsEnd, 0x579a19, Family__DoStream)

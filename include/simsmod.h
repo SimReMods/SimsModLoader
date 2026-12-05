@@ -55,6 +55,7 @@ struct SimsLoaderApi
 #define SIMSMOD_OPT_BOOL    0   // a checkbox: 0 / 1
 #define SIMSMOD_OPT_INT     1   // a number from min to max, changed by step
 #define SIMSMOD_OPT_CHOICE  2   // one of choices[0 .. nChoices - 1]
+#define SIMSMOD_OPT_TITLE   3
 struct SimsModOption
 {
     const char *mod;            // the mod's name (ini section), e.g. "seasons"

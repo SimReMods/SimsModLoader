@@ -198,3 +198,26 @@ GA_DATA(g_fRenderParamDefault,                      0x6d6180)    // 2003: its no
 GA_CODE(GRS_State2,       0x45b162, 10, cXPerson__TryGotoRoutingSlot_slot)
 GA_LABEL(GRS_State2Next,  0x45b16c, cXPerson__TryGotoRoutingSlot_slot)
 GA_LABEL(GRS_Yield,       0x45bb0c, cXPerson__TryGotoRoutingSlot_slot)
+// ---- the Seasons charms (SeasonsCharms.cpp): spellbook count, charm page / "Unknown Charm", family spell bits OR ----
+// 2003: Family::DoStream calls SaveSpellsForFamily (no inlined copy), and its save / load loops are not unrolled
+GA_FN(CWinMagicBook__Init,                          0x5109fe)    // patched inside
+GA_FN(CWinMagicBook__GetSpellDescription,           0x511851)    // patched inside
+GA_FN(CWinMagicBook__GetSpellTitle,                 0x51193f)    // patched inside
+GA_FN(CWinMagicBook__UpdateDescription,             0x511d39)    // patched inside
+GA_FN(Family__SaveSpellsForFamily,                  0x410b1a)    // patched inside (2003 name sub_410B1A; called by DoStream 0x4106c0)
+GA_FN(Family__LoadSpellsForFamily,                  0x410b89)    // patched inside
+GA_CODE(MB_SpellCount,    0x510eec, 10, CWinMagicBook__Init)
+GA_LABEL(MB_SpellCountNext, 0x510ef6, CWinMagicBook__Init)
+GA_CODE(MB_DescCharm,     0x5118c5, 8, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmYes, 0x5118cd, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmNo,  0x5118e3, CWinMagicBook__GetSpellDescription)
+GA_CODE(MB_TitleCharm,    0x5119b3, 8, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmYes, 0x5119bb, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmNo, 0x5119d1, CWinMagicBook__GetSpellTitle)
+GA_CODE(MB_PageImage,     0x511e6e, 6, CWinMagicBook__UpdateDescription)
+GA_LABEL(MB_PageCharm,    0x511e89, CWinMagicBook__UpdateDescription)     // page image 1 (edi)
+GA_LABEL(MB_PageSpell,    0x511e74, CWinMagicBook__UpdateDescription)     // page image 2
+GA_CODE(FAM_SaveSpells,   0x410b79, 8, Family__SaveSpellsForFamily)
+GA_LABEL(FAM_SaveSpellsEnd, 0x410b81, Family__SaveSpellsForFamily)
+GA_CODE(FAM_LoadSpells,   0x410be2, 8, Family__LoadSpellsForFamily)
+GA_LABEL(FAM_LoadSpellsEnd, 0x410bea, Family__LoadSpellsForFamily)

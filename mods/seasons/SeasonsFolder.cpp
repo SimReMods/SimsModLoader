@@ -54,6 +54,7 @@ static void __fastcall W_FolderInit(ObjectFolder *f, void *, const char *pszBase
     s_pEp8Dir->clear();
     s_bEp8Resolved = false;
     o_FolderInit(f, pszBaseDir, bSkipDisabled);
+    Seasons_LocalizeOptions();                  // the settings (language) are read by now
 }
 
 // <base>/ExpansionPack8/ when it is a directory: mapped for the file manager (sounds, skins, ...) and kept, slashes

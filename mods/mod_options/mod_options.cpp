@@ -325,6 +325,8 @@ struct Row { int nOpt; std::string header; };   // nOpt -1: a mod's name
 static std::vector<EditOpt> s_Opts;
 static std::vector<std::vector<Row>> s_Pages;
 static int s_nPage;
+static std::string s_Title = "Mod options";     // the popup's title: a single mod's own title (SIMSMOD_OPT_TITLE), else this
+static bool s_bHeaders = true;                  // rows of mod names (not with a single titled mod): options are indented
 
 static const int kRows = 7;                     // rows per page
 
@@ -334,12 +336,19 @@ static void LoadOptions()
     s_Pages.clear();
     s_nPage = 0;
     int n = s_api->OptionCount();
+    std::vector<std::pair<std::string, std::string>> titles;     // mod -> its title (SIMSMOD_OPT_TITLE: no row)
     for (int i = 0; i < n; i++)
     {
         int v = 0;
         const SimsModOption *d = s_api->OptionAt(i, &v);
         if (!d)
             continue;
+        if (d->type == SIMSMOD_OPT_TITLE)
+        {
+            if (d->mod && d->label && d->label[0])
+                titles.push_back(std::make_pair(std::string(d->mod), std::string(d->label)));
+            continue;
+        }
         EditOpt o;
         o.mod = d->mod ? d->mod : "";
         o.key = d->key ? d->key : "";
@@ -354,21 +363,39 @@ static void LoadOptions()
         o.orig = o.cur = v;
         s_Opts.push_back(o);
     }
+    // one mod only: its title (if it gave one) is the popup's title and its name row is left out; several
+    // mods: "Mod options", each mod's rows under its title (else its name).
+    bool bOneMod = !s_Opts.empty();
+    for (size_t i = 1; i < s_Opts.size(); i++)
+        if (_stricmp(s_Opts[i].mod.c_str(), s_Opts[0].mod.c_str()) != 0)
+            bOneMod = false;
+    const std::string *pOneTitle = 0;
+    for (size_t t = 0; bOneMod && t < titles.size(); t++)
+        if (!_stricmp(titles[t].first.c_str(), s_Opts[0].mod.c_str()))
+            pOneTitle = &titles[t].second;
+    s_Title = pOneTitle ? *pOneTitle : std::string("Mod options");
+    s_bHeaders = !pOneTitle;
     // rows: each mod's name, then its options; a page never ends on a name, and a page that starts inside a mod
     // repeats its name
     std::vector<Row> page;
     std::string prevMod;
     for (int i = 0; i < (int)s_Opts.size(); i++)
     {
-        bool bNewMod = i == 0 || _stricmp(s_Opts[i].mod.c_str(), prevMod.c_str()) != 0;
+        bool bNewMod = s_bHeaders && (i == 0 || _stricmp(s_Opts[i].mod.c_str(), prevMod.c_str()) != 0);
         prevMod = s_Opts[i].mod;
         if ((int)page.size() >= kRows - (bNewMod ? 1 : 0))
         {
             s_Pages.push_back(page);
             page.clear();
         }
-        if (bNewMod || page.empty())
-            page.push_back(Row{ -1, s_Opts[i].mod });
+        if (s_bHeaders && (bNewMod || page.empty()))
+        {
+            std::string header = s_Opts[i].mod;
+            for (size_t t = 0; t < titles.size(); t++)
+                if (!_stricmp(titles[t].first.c_str(), s_Opts[i].mod.c_str()))
+                    header = titles[t].second;
+            page.push_back(Row{ -1, header });
+        }
         page.push_back(Row{ i, std::string() });
     }
     if (!page.empty() || s_Pages.empty())
@@ -515,6 +542,11 @@ static void Refresh()
         s_nPage = 0;
     static const std::vector<Row> s_NoRows;
     const std::vector<Row> &page = s_Pages.empty() ? s_NoRows : s_Pages[s_nPage];
+    if (P.pTitle)
+    {
+        SetLabel(P.pTitle, s_Title.c_str());
+        Win::Move(P.pTitle, (kPopupW - Win::W(P.pTitle)) / 2, 16);
+    }
     for (int i = 0; i < kRows; i++)
     {
         RowCtl &c = P.rows[i];
@@ -527,7 +559,7 @@ static void Refresh()
             if (bRow)
             {
                 SetLabel(c.pLabel, o ? o->label.c_str() : page[i].header.c_str());
-                long x = kMargin + (o ? 16 : 0);
+                long x = kMargin + (o && s_bHeaders ? 16 : 0);
                 long w = Win::W(c.pLabel);
                 if (o && x + w > P.nCtlX - 6)
                     w = P.nCtlX - 6 - x;

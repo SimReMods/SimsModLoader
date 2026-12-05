@@ -28,3 +28,6 @@ extern const Hook g_FolderHooks[];      // SeasonsFolder.cpp: the ExpansionPack8
 extern const size_t g_nFolderHooks;
 extern const Hook g_PanelHooks[];       // SeasonsPanelIcon.cpp: the season icon in the control panel
 extern const size_t g_nPanelHooks;
+extern const Hook g_CharmHooks[];       // SeasonsCharms.cpp: the Seasons charms (spellbook count, charm page, spell bits)
+extern const size_t g_nCharmHooks;
+void Seasons_CharmsInit();              // SeasonsCharms.cpp: the stubs' resume addresses (before installing)

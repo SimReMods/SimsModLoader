@@ -63,13 +63,36 @@ public:
 #else
 struct PickQuadVert { float m_fX, m_fY, m_fZ, m_Attrib[4], m_Reserved[8]; };
 static_assert(sizeof(PickQuadVert) == 60, "PickQuadVert");
+struct WallGraphicsCache;
 struct PickQuadRecord
 {
     int m_nObjectId;
-    char m_Header[0x1C];
-    PickQuadVert m_Verts[6];
+    int m_nGeneration;
+    WallGraphicsCache *m_pGfxCache;                     // the sprite set of m_nGraphicKey (pair quads: of both keys)
+    WallGraphicsCache *m_pGfxCacheSet1;                 // blend quads: the sprite set of m_nGraphicKeySet1
+    int m_bUseSecondTexture;
+    int m_nGraphicKey;                                  // sprite id, -1 = none
+    int m_nGraphicKeySet1;                              // blend quads: the second image; pair quads: the corner map
+    int m_nFrameIndex;
+    PickQuadVert m_Verts[6];                            // m_Attrib[0], [1] = texture u, v
 };
 static_assert(sizeof(PickQuadRecord) == 392, "PickQuadRecord");
+// a decoded sprite as RenderContext::LoadSprite returns it (cached in the context)
+struct VSpriteFrame
+{
+    unsigned short m_nWidth, m_nHeight;
+    short m_nOffsetX, m_nOffsetY;
+    unsigned int m_nPixelOffset, m_nAlphaOffset;
+};
+static_assert(sizeof(VSpriteFrame) == 16, "VSpriteFrame");
+struct VSpriteDecoder
+{
+    std::vector<VSpriteFrame> m_Frames;                 // +0x000
+    unsigned int m_ColorTable[256];                     // +0x00C BGRA
+    std::vector<unsigned short> m_Pixels16;             // +0x40C low byte = colour index, high byte = alpha
+    VSpriteDecoder() = delete;
+};
+static_assert(offsetof(VSpriteDecoder, m_ColorTable) == 0x00C && offsetof(VSpriteDecoder, m_Pixels16) == 0x40C, "VSpriteDecoder");
 struct PickRecord { char m_Data[204]; };
 struct PickHitResult { float m_fDepth; PickRecord *m_pRecord; };
 struct RenderBuckets                                    // 3084 bytes
@@ -88,6 +111,7 @@ struct RenderContext
     };
     RenderContext() = delete;
     bool HitTestScreenPoint(int x, int y, PickHitResult *p) { return ThisCall<bool>(A::RenderContext__HitTestScreenPoint, this, x, y, p); }
+    VSpriteDecoder *LoadSprite(WallGraphicsCache *pGfx, int nSpriteId) { return ThisCall<VSpriteDecoder *>(A::RenderContext__LoadSprite, this, pGfx, nSpriteId); }
 };
 class HouseViewer
 {
@@ -113,10 +137,48 @@ static TileWalls GetWall(CTilePt pt)
 
 // ---- tunables --------------------------------------------------------------------------------------------------------
 
-static const int kSeasonLength = 5;             // sim days per season without a Seasons Controller
 static const float kLeafRadius = 2.6f;          // tiles of leaf litter around a tree trunk
 
-int Seasons_DefaultSeasonLength() { return kSeasonLength; }
+// ---- the mod's options (seasons.cpp Seasons_RegisterOptions; published to objects as globals SeasonLength and
+// SeasonsOptions, Seasons.h) ----------------------------------------------------------------------------------------------
+static int g_nSeasonLength = kSeasonLengthDefault;  // sim days per season: the no-controller clock, global SeasonLength
+static bool g_bWeatherOption = true;            // false: the controller plans no rain, snow or storms
+
+int Seasons_SnapSeasonLength(int nDays)
+{
+    int nWeeks = (nDays + kSeasonWeek / 2) / kSeasonWeek;
+    int nLen = nWeeks * kSeasonWeek;
+    return nLen < kSeasonLengthMin ? kSeasonLengthMin : (nLen > kSeasonLengthMax ? kSeasonLengthMax : nLen);
+}
+
+void Seasons_SetOptions(int nSeasonLength, bool bWeather)
+{
+    g_nSeasonLength = Seasons_SnapSeasonLength(nSeasonLength);
+    g_bWeatherOption = bWeather;
+}
+
+int Seasons_SeasonLength() { return g_nSeasonLength; }
+bool Seasons_WeatherEnabled() { return g_bWeatherOption; }
+
+static bool g_bSeasonsOption = true;            // false: always summer, no weather, no leaves or snow (global SeasonsOptions)
+static bool g_bHolidaysOption = true;           // false: no weekend days off (global SeasonsOptions)
+static int g_nWeatherVolume = kWeatherVolumeMax;    // the weather sounds' loudness, 0 (none) .. 10
+
+void Seasons_SetMoreOptions(bool bSeasons, bool bHolidays, int nWeatherVolume)
+{
+    g_bSeasonsOption = bSeasons;
+    g_bHolidaysOption = bHolidays;
+    g_nWeatherVolume = nWeatherVolume < 0 ? 0 : (nWeatherVolume > kWeatherVolumeMax ? kWeatherVolumeMax : nWeatherVolume);
+}
+
+bool Seasons_SeasonsEnabled() { return g_bSeasonsOption; }
+bool Seasons_HolidaysEnabled() { return g_bHolidaysOption; }
+// global SeasonsOptions (Seasons.h): the flags of the options that are off
+static int SeasonsOptionFlags()
+{
+    return (g_bWeatherOption ? 0 : 1) | (g_bSeasonsOption ? 0 : 4) | (g_bHolidaysOption ? 0 : 8);
+}
+int Seasons_WeatherVolume() { return g_nWeatherVolume; }
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
 
@@ -144,6 +206,7 @@ static unsigned long LerpRGB(unsigned long a, unsigned long b, float t)
     return ((unsigned long)r << 16) | ((unsigned long)g << 8) | (unsigned long)bl;
 }
 
+#if !GAME_CC
 // vertex colour of the Canvas pipelines: R in the low byte
 static unsigned int VtxColor(int r, int g, int b, float a)
 {
@@ -151,6 +214,7 @@ static unsigned int VtxColor(int r, int g, int b, float a)
     if (a > 1.0f) a = 1.0f;
     return (unsigned int)r | ((unsigned int)g << 8) | ((unsigned int)b << 16) | ((unsigned int)(a * 255.0f + 0.5f) << 24);
 }
+#endif
 
 static cSimulator *Sim() { return Settings() ? Settings()->m_pSimulator : 0; }
 
@@ -187,7 +251,7 @@ static bool ControllerActive(cSimulator *pSim)
 int Seasons_GetSeason()
 {
     cSimulator *pSim = Sim();
-    if (!pSim)
+    if (!pSim || !g_bSeasonsOption)             // the seasons option off: always summer
         return kSeasonSummer;
     if (ControllerActive(pSim))
     {
@@ -197,7 +261,7 @@ int Seasons_GetSeason()
     int nDay = pSim->m_Globals.DaysRunning;
     if (nDay < 1)
         nDay = 1;
-    return ((nDay - 1) / kSeasonLength) % kSeasonCount;
+    return ((nDay - 1) / g_nSeasonLength) % kSeasonCount;
 }
 
 bool Seasons_LotFollowsSeasons()
@@ -208,12 +272,75 @@ bool Seasons_LotFollowsSeasons()
 
 // the controller's calendar (attribute numbers of SeasonsController/module.simc `attr` list: 0 c_season_mode,
 // 3 c_season_len, 6 c_visit_day, 7 c_visit_base, 8 c_visit_len, 9 c_visit_forced, 31 c_visit_season, 41 c_day_offset,
-// 43 c_holiday_force; holidays are days 7 .. 8 of a season)
+// 43 c_holiday_force, 49 c_holiday_span (the Make Holiday charm: c_holiday_force starts a run of span days; 0 or 1 = that
+// one day; controllers saved with fewer attributes have none); holidays are days HOLIDAY_FIRST 6 .. HOLIDAY_LAST 7 of
+// every week of a season - the weekend (the controller's is_holiday)
 static const unsigned int kSeasonsControllerGUID = 0x80AD9D75;
-static bool CalIsHoliday(int nDay, int nLen, int nForceDay)
+static bool CalIsWeekend(int nDay, int nLen)
 {
-    int d = (nDay - 1) % nLen + 1;
-    return (d >= 7 && d <= 8) || (nForceDay > 0 && nDay == nForceDay);
+    int d = (nDay - 1) % nLen % kSeasonWeek + 1;
+    return d >= 6 && d <= 7;
+}
+static bool CalIsHoliday(int nDay, int nLen, int nForceDay, int nForceSpan)
+{
+    if (nForceSpan < 1)
+        nForceSpan = 1;
+    return CalIsWeekend(nDay, nLen) || (nForceDay > 0 && nDay >= nForceDay && nDay < nForceDay + nForceSpan);
+}
+// the controller's season rotations (ROT_BASE): attribute 0 >= 4096 = count * 4096 + 2 bits per slot (slot i
+// = (mode % 4096) / 4^i % 4), count 1..6; calendar day d is in slot ((d - 1) / len) % count
+static const int kCalRotBase = 4096;
+static int CalRotSlot(int nRot, int nIdx)
+{
+    int p = nRot % kCalRotBase;
+    while (nIdx-- > 0)
+        p /= 4;
+    return p % 4;
+}
+// the controller's rot_kind: 0 the calendar's own seasons, 1 one season all the time (forced, or a rotation of one
+// season only), 2 a rotation of different seasons
+static int CalRotKind(int nForced)
+{
+    if (nForced >= 0 && nForced < kSeasonCount)
+        return 1;
+    if (nForced < kCalRotBase)
+        return 0;
+    for (int i = 1; i < nForced / kCalRotBase; i++)
+        if (CalRotSlot(nForced, i) != CalRotSlot(nForced, 0))
+            return 2;
+    return 1;
+}
+// the controller's season_of: the forced season, the rotation's slot, else from the day count
+static int CalSeasonOf(int nDay, int nLen, int nForced)
+{
+    if (nForced >= 0 && nForced < kSeasonCount)
+        return nForced;
+    int nBlock = (nDay > 0 ? nDay - 1 : 0) / nLen;
+    if (nForced >= kCalRotBase)
+    {
+        int n = nForced / kCalRotBase;
+        return CalRotSlot(nForced, nBlock % (n > 0 ? n : 1));
+    }
+    return nBlock % kSeasonCount;
+}
+// the controller's halloween_on (is_halloween): the last day of an autumn - with one season all the time (a forced autumn)
+// only the autumn of every 4th block (block % 4 == 1, the calendar's own autumn), with a rotation of different seasons
+// only the last day of a run of autumns (the next block is no autumn) - or the "Halloween Now" day (attribute 54
+// c_halloween_force)
+static bool CalIsHalloween(int nDay, int nLen, int nForced, int nHalloweenDay)
+{
+    bool bYes = false;
+    if (CalSeasonOf(nDay, nLen, nForced) == kSeasonAutumn && (nDay - 1) % nLen == nLen - 1)
+    {
+        int nKind = CalRotKind(nForced);
+        if (nKind == 1)
+            bYes = ((nDay - 1) / nLen) % 4 == 1;
+        else if (nKind == 2)
+            bYes = CalSeasonOf(nDay + 1, nLen, nForced) != kSeasonAutumn;
+        else
+            bYes = true;
+    }
+    return bYes || (nHalloweenDay > 0 && nDay == nHalloweenDay);
 }
 
 bool Seasons_GetCalendar(SeasonsCalendar *pCal)
@@ -237,14 +364,19 @@ bool Seasons_GetCalendar(SeasonsCalendar *pCal)
                 pCtl = pObj;
         }
     }
-    int nDay = pSim->m_Globals.DaysRunning, nLen = kSeasonLength, nForced = -1, nForceDay = 0;
+    int nDay = pSim->m_Globals.DaysRunning, nLen = g_nSeasonLength, nForced = -1, nForceDay = 0, nForceSpan = 1;
+    int nHalloweenDay = 0;
     if (pCtl)
     {
         const short *a = pCtl->m_pAttributes;
         nDay += a[41];
         nLen = a[3];
         nForceDay = a[43];
-        if (a[0] >= 0 && a[0] < 4)
+        if (pCtl->m_nNumAttributes > 49)
+            nForceSpan = a[49];
+        if (pCtl->m_nNumAttributes > 54)
+            nHalloweenDay = a[54];
+        if ((a[0] >= 0 && a[0] < 4) || a[0] >= kCalRotBase)   // a forced season, or the lot's rotation
             nForced = a[0];
         else if (a[31] >= 0)                            // a public lot keeps the visitors' calendar
         {
@@ -260,24 +392,73 @@ bool Seasons_GetCalendar(SeasonsCalendar *pCal)
         }
         pCal->bController = 1;
     }
+    pCal->bSeasonsOff = !g_bSeasonsOption;
+    pCal->bHolidaysOff = !g_bHolidaysOption;
+    if (pCal->bSeasonsOff)                             // the controller's calendar: summer on every lot (seasons_off)
+        nForced = kSeasonSummer;
+    if (pCal->bHolidaysOff)                            // the controller's holidays_off: no day off at all, forced or not
+        nForceDay = 0;
     if (nLen < 1)
         nLen = 1;
     if (nDay < 1)
         nDay = 1;
     pCal->nLen = nLen;
     pCal->nDayInSeason = (nDay - 1) % nLen + 1;
-    pCal->bForced = nForced >= 0;
-    pCal->nSeason = nForced >= 0 ? nForced : ((nDay - 1) / nLen) % kSeasonCount;
-    pCal->bHoliday = pCtl && CalIsHoliday(nDay, nLen, nForceDay);
+    pCal->bForced = CalRotKind(nForced) == 1;          // a rotation of different seasons is no forced season
+    pCal->nRotation = nForced >= kCalRotBase ? nForced : 0;
+    pCal->nSeason = CalSeasonOf(nDay, nLen, nForced);
+    pCal->bHoliday = pCtl && !pCal->bHolidaysOff && CalIsHoliday(nDay, nLen, nForceDay, nForceSpan);
     pCal->nDaysToHoliday = -1;
-    if (pCtl)
+    if (pCtl && !pCal->bHolidaysOff)
         for (int i = 0; nDay + i <= nDay - pCal->nDayInSeason + nLen; i++)   // the rest of this season
-            if (CalIsHoliday(nDay + i, nLen, nForceDay))
+            if (CalIsHoliday(nDay + i, nLen, nForceDay, nForceSpan))
             {
                 pCal->nDaysToHoliday = i;
                 break;
             }
+    pCal->nDaysToHalloween = -1;
+    pCal->nDaysToWinterLights = -1;
+    if (pCtl)
+    {
+        pCal->bHolidayForced = pCal->bHoliday && !CalIsWeekend(nDay, nLen);
+        pCal->bNextHolidayForced = pCal->nDaysToHoliday > 0 && !CalIsWeekend(nDay + pCal->nDaysToHoliday, nLen);
+        for (int i = 0; i <= nLen - pCal->nDayInSeason; i++)                // Halloween: the rest of this season
+            if (CalIsHalloween(nDay + i, nLen, nForced, nHalloweenDay))
+            {
+                pCal->nDaysToHalloween = i;
+                break;
+            }
+        pCal->bHalloween = pCal->nDaysToHalloween == 0;
+        if (pCal->nSeason == kSeasonWinter && !pCal->bHolidaysOff)          // Winter Lights: the holidays of a winter
+        {
+            pCal->bWinterLights = pCal->bHoliday;
+            pCal->nDaysToWinterLights = pCal->nDaysToHoliday;
+        }
+        else if (pCal->nSeason == kSeasonWinter)        // no holidays: the winter weekends (the controller's is_weekend)
+        {
+            for (int i = 0; nDay + i <= nDay - pCal->nDayInSeason + nLen; i++)
+                if (CalIsWeekend(nDay + i, nLen))
+                {
+                    pCal->nDaysToWinterLights = i;
+                    break;
+                }
+            pCal->bWinterLights = pCal->nDaysToWinterLights == 0;
+        }
+    }
     pCal->nDaysToNextSeason = nLen - pCal->nDayInSeason + 1;
+    pCal->nNextSeason = (pCal->nSeason + 1) % kSeasonCount;
+    if (nForced >= kCalRotBase)                        // a rotation: the first later block of another season
+        for (int j = 0; j < 6; j++)
+        {
+            int nAt = nDay + pCal->nDaysToNextSeason + j * nLen;
+            int nNext = CalSeasonOf(nAt, nLen, nForced);
+            if (nNext != pCal->nSeason)
+            {
+                pCal->nNextSeason = nNext;
+                pCal->nDaysToNextSeason += j * nLen;
+                break;
+            }
+        }
     return pCtl != 0;
 }
 
@@ -712,6 +893,11 @@ static void UpdateGroundState()
         g_fSnow = bSeasonal ? Clamp01(GlobalAt(pSim, kGlobalSnowCover) / 100.0f) : 0.0f;
         g_fLeaf = bSeasonal ? Clamp01(GlobalAt(pSim, kGlobalLeafCover) / 100.0f) : 0.0f;
         g_bWinterwear = bSeasonal && GlobalAt(pSim, kGlobalWinterwear) == 1;
+        if (!g_bSeasonsOption)                         // the seasons option off: the ground stays bare
+        {
+            g_fSnow = g_fLeaf = 0.0f;
+            g_bWinterwear = false;
+        }
         pSim->SetGlobal(kGlobalSeasonsLotLoaded, 1);   // the controller looks for the arriving Sims' season
         g_nStateHouse = nHouse;
         g_nLastSimMinute = nNow;
@@ -725,6 +911,22 @@ static void UpdateGroundState()
         g_fSnow = g_fLeaf = 0.0f;
         g_bWinterwear = false;
         g_nLastSimMinute = nNow;
+        return;
+    }
+    if (!g_bSeasonsOption)
+    {
+        // the seasons option off: always summer, so no leaves and no snow, at once (also when it is switched
+        // off mid-winter); a seed from the controller is dropped.
+        bool bHad = g_fSnow > 0.0f || g_fLeaf > 0.0f || g_fAppliedSnow > 0.0f || g_fAppliedLeaf > 0.0f;
+        g_fSnow = g_fLeaf = 0.0f;
+        g_bWinterwear = false;
+        if (GlobalAt(pSim, kGlobalSnowCoverSeed) > 0)
+            pSim->SetGlobal(kGlobalSnowCoverSeed, 0);
+        if (GlobalAt(pSim, kGlobalLeafCoverSeed) > 0)
+            pSim->SetGlobal(kGlobalLeafCoverSeed, 0);
+        g_nLastSimMinute = nNow;
+        if (bHad)
+            RefreshTerrain();
         return;
     }
     // a start value from the controller (a public lot takes the ground of the visitors' home)
@@ -758,6 +960,10 @@ static void UpdateGroundState()
     // snow: settles only while it snows (~3 sim hours to full cover in a heavy fall); stays in winter, melts outside it
     if (g_fSnowfall > 0.0f)
         g_fSnow = Approach(g_fSnow, 1.0f, fMin / 180.0f * g_fSnowfall);
+    else if (!g_bWeatherOption && nSeason == kSeasonWinter)
+        g_fSnow = Approach(g_fSnow, 1.0f, fMin / 360.0f);  // the "Weather" option off: no snowfall is shown,
+                                                           // but a winter ground still turns white (~6 sim hours) and melts
+                                                           // in spring as usual
     else if (nSeason != kSeasonWinter)
         g_fSnow = Approach(g_fSnow, 0.0f, fMin / (nSeason == kSeasonSummer ? 720.0f : 1440.0f));
     // coats: on once the snow has settled for a while, off only when it has nearly melted
@@ -784,6 +990,8 @@ struct Particle
     float fPhase;           // snow sway phase
     float fGroundY;         // rain: where the drop splashes
     float fFollow;          // snow: how much of a scroll it follows (parallax)
+    bool bIndoor;           // rain: it lands on indoor floor - not drawn at all (no rain falls through the roof)
+    float fStartY;          // rain: where its fall began (it fades in over the first part, no pop-in mid-air)
 };
 
 struct Splash
@@ -802,6 +1010,7 @@ static float g_fIntensity;                      // eased 0..1
 static unsigned int g_nRand = 12345;
 static DWORD g_nLastTick;
 static int g_nViewW, g_nViewH;
+static int g_nViewLeft, g_nViewTop;            // the view's screen position (the overlay's origin)
 static float g_fPxScale = 1.0f;                 // particle size scale: view height / 900 (high-res windows)
 #if !GAME_CC
 static cTSBufferRef *g_phDot;                   // 32x32 white soft dot (alpha only), kept for the session
@@ -839,8 +1048,7 @@ static float RainWind()
 
 // ---- lightning (thunderstorms) ---------------------------------------------------------------------------------------
 // A strike is a flash of the whole view (two or three flickers), sometimes with a visible bolt from the top of the view,
-// and a thunderclap after a delay. The clap is Makin' Magic's "spellcasting_lightning" sound event when that pack is
-// installed; there is no other thunder in the game.
+// and a thunderclap after a delay (our sound set's "seasons_thunder"; without the set, no clap).
 
 static const int kBoltMaxPts = 64;
 static float g_fNextStrike = 4.0f;              // sim-scaled seconds to the next strike
@@ -891,10 +1099,214 @@ static void BuildBolt()
     BoltSegment(bx, by, bx + fSide * fLen * 0.7f, by + fLen * 0.8f, 4, 0.6f);
 }
 
+// the clap: "seasons_thunder" of our sound set (ExpansionPack8/seasons.hit/.hot: one of three claps, never the same
+// twice in a row); without the set installed there is no sound
+static float g_fSoundIndoor;                    // 0..1 how indoors the listener is (UpdateWeatherSound: the view)
+static float g_fViewIndoor;                     // 0..1 the share of the view over indoor floor (measured with the sound)
+static float g_fVisIndoor;                      // g_fViewIndoor eased: thins the snow / lifts the veil over a mostly indoor view
+// 0..1 how much of the drawn weather an indoor view hides: smoothstep of g_fVisIndoor from 0.25 to 0.85
+static float IndoorThin()
+{
+    float t = (g_fVisIndoor - 0.25f) / 0.6f;
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+static float g_fSoundZoom = 1.0f;               // zoom loudness: close 1.0, middle 0.8, far 0.6
+static float g_fThunderPan = 0.5f;              // 0 left .. 1 right: where the strike was on screen
+static float g_fThunderLoud = 1.0f;             // a bolt is close (1.0), sheet lightning further away (0.55)
+
+// a volume / pan step event of our sound set (seasons.hot: <event>_vol1..20 = 5..100 %, seasons_thunder_pan1..9)
+static void PlaySoundStep(const char *pszEvent, const char *pszKind, int nStep)
+{
+    char sz[64];
+    sprintf(sz, "%s_%s%d", pszEvent, pszKind, nStep);
+    Settings()->m_pSoundSys->PlayBySource(sz, -5);
+}
+
+static int SoundVolStep(float f)
+{
+    int n = (int)(f * 20.0f + 0.5f);
+    return n < 1 ? 1 : (n > 20 ? 20 : n);
+}
+
+// the weather_volume option as a factor (0..1) on every weather sound's volume step
+static float WeatherVolume()
+{
+    return (float)g_nWeatherVolume / (float)kWeatherVolumeMax;
+}
+
 static void PlayThunder()
 {
-    if (Settings() && Settings()->m_pSoundSys && (Settings()->m_nExpansionMask & kEP_MakinMagic))
-        Settings()->m_pSoundSys->PlayBySource("spellcasting_lightning", -4);
+    if (!Settings() || !Settings()->m_pSoundSys || g_nWeatherVolume <= 0)    // volume 0: no thunder (a step never reaches 0)
+        return;
+    Settings()->m_pSoundSys->PlayBySource("seasons_thunder", -5);
+    // louder for a bolt, quieter indoors and zoomed out; panned to the strike (kept off the hard edges)
+    PlaySoundStep("seasons_thunder", "vol", SoundVolStep(g_fThunderLoud * g_fSoundZoom * (1.0f - 0.45f * g_fSoundIndoor) *
+                                                         WeatherVolume()));
+    int nPan = 1 + (int)((0.15f + 0.7f * g_fThunderPan) * 8.0f + 0.5f);
+    PlaySoundStep("seasons_thunder", "pan", nPan < 1 ? 1 : (nPan > 9 ? 9 : nPan));
+}
+
+// ---- weather sounds: rain and snow loops of our sound set (ExpansionPack8/seasons.hit/.hot) -----------------------
+// One loop at a time, chosen from what the weather overlay shows: light or heavy rain (a storm is always heavy), snow.
+// "seasons_<loop>" fades its loop in (~2 s) and repeats it until "seasons_<loop>_stop" fades it out (~2.5 s) and kills
+// it. The game pauses every sound with the game and quiets all of them when it leaves the lot (cSoundPlayer::QuietAll);
+// when the overlay has not run for a while (neighbourhood, loading) the loop is taken as gone and started again.
+// Not on lots whose ground ignores the seasons.
+enum { kLoopNone, kLoopRainLight, kLoopRainHeavy, kLoopSnow };
+static const char *const s_apszLoopStart[] = { 0, "seasons_rain_light", "seasons_rain_heavy", "seasons_snow" };
+static const char *const s_apszLoopStop[] = { 0, "seasons_rain_light_stop", "seasons_rain_heavy_stop", "seasons_snow_stop" };
+static const float s_afLoopLevel[] = { 0.0f, 0.70f, 0.80f, 0.60f };    // each loop's level before zoom / indoors
+static int g_nSoundLoop = kLoopNone;
+static DWORD g_nSoundLastFrame;
+static DWORD g_anSoundStopped[4];               // when each loop was last told to stop (its fade-out ends in a kill)
+static float g_fSoundGain = -1.0f;              // eased zoom x indoor loudness (< 0: not set yet)
+static int g_nSoundVolSent;                     // the volume step last sent to the playing loop (0: none)
+static FTilePt PointToTile(ScreenPt16 pt);
+
+// 0..1: the share of the view over indoor floor - a grid of 8 x 6 points, each picked to its lot tile like the rain
+// splashes (IsGroundVisibleAt), ground floor tile flag 4 = outside; points off the lot count as outdoors
+static float ViewIndoorShare()
+{
+    cFixedWorld *pLot = Lot();
+    if (!pLot || !pLot->Floors(0) || !Settings()->m_pHouseViewer || g_nViewW <= 0 || g_nViewH <= 0)
+        return 0.0f;
+    int nIn = 0, nAll = 0;
+    for (int gy = 0; gy < 6; gy++)
+        for (int gx = 0; gx < 8; gx++)
+        {
+            ScreenPt16 pt;
+            pt.nX = (short)((gx + 0.5f) * g_nViewW / 8.0f);
+            pt.nY = (short)((gy + 0.5f) * g_nViewH / 6.0f);
+            FTilePt hit = PointToTile(pt);
+            int tx = hit.nPosX16 >> 4, ty = hit.nPosY16 >> 4;
+            nAll++;
+            if (tx < pLot->m_nRotMinX || tx > pLot->m_nRotMaxX || ty < pLot->m_nRotMinY || ty > pLot->m_nRotMaxY)
+                continue;
+            CTilePt view = { (signed char)tx, (signed char)ty, 1 };
+            if (!(LotGetFlags(view) & 4))
+                nIn++;
+        }
+    return nAll ? (float)nIn / (float)nAll : 0.0f;
+}
+
+// does a drop landing at view point (x, y) land outdoors? Its ground-floor tile has flag 4 (outside: grass, patios, paths,
+// pools), or the point is off the lot. Cheap (no object pick): asked once per drop when it spawns.
+static bool IsGroundVisibleAt(float x, float y, bool bObjects = true);
+// the control panel's round part covers the view's bottom-left corner, and its bar (when shown) the bottom strip: ground
+// behind them is hidden, so no drop lands there (each would fall across the panel's edge onto ground nobody sees)
+static const float kPanelCornerW = 150.0f, kPanelCornerH = 150.0f;
+
+static bool RainLandsOutdoors(float x, float y)
+{
+    if (x < kPanelCornerW && y > (float)g_nViewH - kPanelCornerH)
+        return false;
+    cTSRect rcBar;
+    if (Seasons_ControlPanelRect(&rcBar))
+    {
+        float sx = (float)g_nViewLeft + x, sy = (float)g_nViewTop + y;
+        if (sy >= (float)rcBar.top && sy < (float)rcBar.bottom && sx >= (float)rcBar.left && sx < (float)rcBar.right)
+            return false;
+    }
+    cFixedWorld *pLot = Lot();
+    if (!pLot || !pLot->Floors(0) || !Settings()->m_pHouseViewer)
+        return true;
+    ScreenPt16 pt;
+    pt.nX = (short)x;
+    pt.nY = (short)y;
+    FTilePt hit = PointToTile(pt);
+    int tx = hit.nPosX16 >> 4, ty = hit.nPosY16 >> 4;
+    if (tx < pLot->m_nRotMinX || tx > pLot->m_nRotMaxX || ty < pLot->m_nRotMinY || ty > pLot->m_nRotMaxY)
+        return true;         // off the lot: the street, the surroundings
+    // on the lot: open outdoor ground with no wall or upper floor drawn over it this frame - the rain splash test without
+    // its object pick (cheaper; asked once per drop). It reads what the game drew, so walls up, down or cut away (each
+    // wall as the cutaway left it) and roofs all count as they look
+    return IsGroundVisibleAt(x, y, false);
+}
+
+static bool Seasons_IsOutsideRoom(short nRoom);
+static void UpdateSoundListener(DWORD nNow)
+{
+    static DWORD s_nLast;
+    if (s_nLast && nNow - s_nLast < 250)
+        return;
+    s_nLast = nNow;
+    float fView = ViewIndoorShare();
+    g_fViewIndoor = fView;
+    // the selected Sim (global SelectedPersonID, 3): indoors or out, by its room - view 60 %, Sim 40 %
+    int nSelIn = -1;
+    cSimulator *pSim = Sim();
+    if (pSim && pSim->m_pObjectModule)
+    {
+        cXObject *pSel = pSim->m_pObjectModule->GetObject(GlobalAt(pSim, 3));
+        if (pSel)
+            nSelIn = Seasons_IsOutsideRoom(pSel->m_nRoom) ? 0 : 1;
+    }
+    g_fSoundIndoor = nSelIn < 0 ? fView : 0.6f * fView + 0.4f * (float)nSelIn;
+    int nScale = Global<int>(A::g_nViewScale);
+    g_fSoundZoom = nScale >= 2 ? 1.0f : (nScale == 1 ? 0.8f : 0.6f);
+}
+
+static void UpdateWeatherSound(DWORD nNow)
+{
+    if (!Settings() || !Settings()->m_pSoundSys)
+        return;
+    if (g_nSoundLastFrame && nNow - g_nSoundLastFrame > 2000)
+        g_nSoundLoop = kLoopNone;               // no lot frames for 2 s: the game quieted every sound in between
+    float dtSec = g_nSoundLastFrame ? (float)(nNow - g_nSoundLastFrame) / 1000.0f : 0.0f;
+    g_nSoundLastFrame = nNow;
+    UpdateSoundListener(nNow);
+    // loudness: zoom x (fully indoors ~40 %), eased ~1 s so scrolling glides
+    float fGainTarget = g_fSoundZoom * (1.0f - 0.6f * g_fSoundIndoor);
+    if (g_fSoundGain < 0.0f)
+        g_fSoundGain = fGainTarget;
+    else
+        g_fSoundGain = Approach(g_fSoundGain, fGainTarget, dtSec * 0.8f);
+    if (g_nSoundLoop != kLoopNone)
+    {
+        int nStep = SoundVolStep(s_afLoopLevel[g_nSoundLoop] * g_fSoundGain * WeatherVolume());
+        if (nStep != g_nSoundVolSent)
+        {
+            PlaySoundStep(s_apszLoopStart[g_nSoundLoop], "vol", nStep);
+            g_nSoundVolSent = nStep;
+        }
+    }
+    int nWant = kLoopNone;
+    bool bAudible = g_nWeatherVolume > 0;  // the weather_volume option at 0: no loop at all
+    if (bAudible && Seasons_LotFollowsSeasons() && g_fIntensity > 0.12f)
+    {
+        if (g_nParticleKind == kWeatherSnow)
+            nWant = kLoopSnow;
+        else if (g_nParticleKind == kWeatherRain)
+        {
+            // heavy above 0.6, light below 0.45 (between: keep what plays, so an easing intensity does not flip it)
+            bool bHeavy = g_fStorm > 0.3f || g_fIntensity > 0.6f ||
+                          (g_nSoundLoop == kLoopRainHeavy && g_fIntensity > 0.45f);
+            nWant = bHeavy ? kLoopRainHeavy : kLoopRainLight;
+        }
+    }
+    else if (g_nSoundLoop != kLoopNone && g_fIntensity > 0.05f && bAudible && Seasons_LotFollowsSeasons())
+        nWant = g_nSoundLoop;                   // fading out: keep it until the overlay is nearly clear
+    if (nWant == g_nSoundLoop)
+        return;
+    if (nWant != kLoopNone && g_anSoundStopped[nWant] && nNow - g_anSoundStopped[nWant] < 3000)
+        nWant = kLoopNone;                      // its fade-out still runs and kills that track at the end: start it after
+    if (nWant == g_nSoundLoop)
+        return;
+    if (g_nSoundLoop != kLoopNone)
+    {
+        Settings()->m_pSoundSys->PlayBySource(s_apszLoopStop[g_nSoundLoop], -5);
+        g_anSoundStopped[g_nSoundLoop] = nNow;
+    }
+    if (nWant != kLoopNone)
+    {
+        Settings()->m_pSoundSys->PlayBySource(s_apszLoopStart[nWant], -5);
+        g_nSoundVolSent = SoundVolStep(s_afLoopLevel[nWant] * g_fSoundGain * WeatherVolume());
+        PlaySoundStep(s_apszLoopStart[nWant], "vol", g_nSoundVolSent);
+    }
+    else
+        g_nSoundVolSent = 0;
+    g_nSoundLoop = nWant;
 }
 
 // advances the strike timer (dt: sim-scaled, 0 while paused) and the flash / thunder (dtReal)
@@ -936,8 +1348,13 @@ static void UpdateLightning(float dt, float dtReal)
     g_nBoltPts = 0;
     if (bBolt)
         BuildBolt();
+    // the clap: panned to the bolt (sheet lightning anywhere), a bolt louder than sheet lightning
+    g_fThunderPan = (bBolt && g_nBoltPts > 0 && g_nViewW > 0) ? g_afBoltX[0] / (float)g_nViewW : Rand01();
+    g_fThunderPan = g_fThunderPan < 0.0f ? 0.0f : (g_fThunderPan > 1.0f ? 1.0f : g_fThunderPan);
+    g_fThunderLoud = bBolt ? 1.0f : 0.55f;
     // sound travels ~1 km in 3 s: a visible bolt is close (0.1..0.6 s), sheet lightning further (0.8..3 s)
-    g_fThunderIn = bBolt ? 0.1f + 0.5f * Rand01() : 0.8f + 2.2f * Rand01();
+    // (the claps are trimmed to their crack, so the waits are the whole delay)
+    g_fThunderIn = bBolt ? 0.05f + 0.25f * Rand01() : 0.4f + 0.9f * Rand01();
 }
 
 // 0..1: the flash brightness right now (the flickers decay fast, ~55 ms each)
@@ -962,6 +1379,17 @@ static float RainSpawnWidth()
     return (float)g_nViewW + 120.0f + (float)g_nViewH * RainWind();
 }
 
+// 0..1: a drop fades in over the first fifth of its fall (it starts mid-air, a storey or two above where it lands)
+static float RainFadeIn(const Particle &p)
+{
+    float fLen = p.fGroundY - p.fStartY;
+    if (fLen <= 1.0f)
+        return 1.0f;
+    float f = (p.y - p.fStartY) / (0.2f * fLen);
+    return f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
+}
+
+static bool RainLandsOutdoors(float x, float y);
 static void SpawnParticle(Particle &p, int nKind, bool bAnywhere)
 {
     float fDepth = Rand01();                    // 0 = far (small, slow, faint), 1 = near
@@ -985,6 +1413,27 @@ static void SpawnParticle(Particle &p, int nKind, bool bAnywhere)
     p.fPhase = Rand01() * 6.2831853f;
     p.x = Rand01() * (nKind == kWeatherRain ? RainSpawnWidth() : (float)g_nViewW + 120.0f);
     p.y = bAnywhere ? Rand01() * (float)g_nViewH : -p.fSize - Rand01() * 40.0f;
+    p.bIndoor = false;
+    p.fStartY = p.y;
+    if (nKind == kWeatherRain)
+    {
+        // the landing point first, anywhere in the view, and it must be outdoor ground nothing stands in front of (up to
+        // 4 more tries, else the drop stays invisible); the drop then falls only the last stretch above it - about a
+        // storey or two on screen - so every bit of visible ground gets its share and a drop never crosses the house
+        float fFall = (0.35f + 0.35f * Rand01()) * (float)g_nViewH;
+        for (int nTry = 0; nTry < 5; nTry++)
+        {
+            float fLandX = -60.0f + Rand01() * ((float)g_nViewW + 120.0f);
+            p.fGroundY = Rand01() * (float)g_nViewH;
+            p.fStartY = p.fGroundY - fFall;
+            p.x = fLandX - p.vx * fFall / p.vy;
+            p.y = bAnywhere ? p.fStartY + Rand01() * fFall : p.fStartY;
+            p.x += p.vx * (p.y - p.fStartY) / p.vy;    // partway down (the first fill): along its slant
+            if (RainLandsOutdoors(fLandX, p.fGroundY))
+                return;
+        }
+        p.bIndoor = true;
+    }
 }
 
 #if !GAME_CC
@@ -1049,7 +1498,9 @@ static float g_fScrollVelX, g_fScrollVelY;      // how fast scrolling moves the 
 #if !GAME_CC
 
 // a point of the scene's quad list (RenderContext's pick geometry): inside one of the quad's two triangles?
-static bool QuadCoversPoint(const PickQuadRecord &q, float fX, float fY)
+// *pnBase, *pfU, *pfV (when given): the triangle (vertices nBase .. nBase + 2) and the point's weights of its vertices
+// nBase and nBase + 2 (the rest is vertex nBase + 1's), as RenderContext::HitTestScreenPoint keeps them
+static bool QuadCoversPoint(const PickQuadRecord &q, float fX, float fY, int *pnBase = 0, float *pfU = 0, float *pfV = 0)
 {
     for (int nBase = 0; nBase <= 3; nBase += 3)
     {
@@ -1063,10 +1514,67 @@ static bool QuadCoversPoint(const PickQuadRecord &q, float fX, float fY)
             float fU = (fCy * fPx - fCx * fPy) / fDet;
             float fV = (fAx * fPy - fAy * fPx) / fDet;
             if (fU >= 0.0f && fV >= 0.0f && fU + fV <= 1.0f)
+            {
+                if (pnBase) *pnBase = nBase;
+                if (pfU) *pfU = fU;
+                if (pfV) *pfV = fV;
                 return true;
+            }
         }
     }
     return false;
+}
+
+// Does a wall quad (a sprite, blend or pair quad with no owning object) draw anything at the point it covers? A cut-away
+// or lowered wall keeps its full-size frame with the cut part transparent, so the outline alone would hide the ground
+// behind it. The test is the game's own for objects (RenderContext::HitTestScreenPoint): the texel under the point has
+// alpha above 4 (the magenta key counts as clear); a blend quad's second image must have alpha 13 or more there too, and
+// a pair quad's corner map an index other than 255. Whatever cannot be read counts as drawn.
+enum { kQuadSprite, kQuadBlend, kQuadPair };
+static bool WallQuadDrawsAt(RenderContext &rc, const PickQuadRecord &q, int nKind, int nBase, float fU, float fV)
+{
+    if (q.m_nGraphicKey == -1 || !q.m_pGfxCache)
+        return true;
+    const PickQuadVert *v = &q.m_Verts[nBase];
+    float fTexU = (v[0].m_Attrib[0] - v[1].m_Attrib[0]) * fU + v[1].m_Attrib[0] + (v[2].m_Attrib[0] - v[1].m_Attrib[0]) * fV;
+    float fTexV = (v[0].m_Attrib[1] - v[1].m_Attrib[1]) * fU + v[1].m_Attrib[1] + (v[2].m_Attrib[1] - v[1].m_Attrib[1]) * fV;
+    if (!(fTexU > -0.0001f && fTexU < 1.0001f && fTexV > -0.0001f && fTexV < 1.0001f))
+        return true;
+    VSpriteDecoder *pSprite = rc.LoadSprite(q.m_pGfxCache, q.m_nGraphicKey);
+    if (!pSprite || (unsigned)q.m_nFrameIndex >= pSprite->m_Frames.size())
+        return true;
+    const VSpriteFrame &frame = pSprite->m_Frames[q.m_nFrameIndex];
+    int nW = frame.m_nWidth, nH = frame.m_nHeight;
+    if (nW <= 0 || nH <= 0)
+        return true;
+    int nTexelX = (int)((float)(nW - 1) * fTexU + 0.5f / (float)nW);
+    int nTexelY = (int)((float)(nH - 1) * fTexV + 0.5f / (float)nH);
+    nTexelX = nTexelX < 0 ? 0 : nTexelX >= nW ? nW - 1 : nTexelX;
+    nTexelY = nTexelY < 0 ? 0 : nTexelY >= nH ? nH - 1 : nTexelY;
+    size_t nTexel = (size_t)frame.m_nPixelOffset + (size_t)nTexelY * nW + nTexelX;
+    if (nTexel >= pSprite->m_Pixels16.size())
+        return true;
+    unsigned short nPixel = pSprite->m_Pixels16[nTexel];
+    unsigned nAlpha = nPixel >> 8;
+    unsigned nColor = pSprite->m_ColorTable[nPixel & 0xFF];                 // BGRA: blue is the low byte
+    unsigned nBlue = nColor & 0xFF, nGreen = (nColor >> 8) & 0xFF, nRed = (nColor >> 16) & 0xFF;
+    if (nRed >= 0xF8 && nGreen <= 3 && nBlue >= 0xF8 && nAlpha >= 0xF8)     // Color_IsTransparentMagenta
+        nAlpha = 0;
+    if (nAlpha <= 4)
+        return false;
+    if (nKind == kQuadBlend)
+    {
+        VSpriteDecoder *pAlt = q.m_pGfxCacheSet1 ? rc.LoadSprite(q.m_pGfxCacheSet1, q.m_nGraphicKeySet1) : 0;
+        if (pAlt && nTexel < pAlt->m_Pixels16.size() && (pAlt->m_Pixels16[nTexel] >> 8) < 13)
+            return false;
+    }
+    else if (nKind == kQuadPair)
+    {
+        VSpriteDecoder *pAlt = rc.LoadSprite(q.m_pGfxCache, q.m_nGraphicKeySet1);
+        if (pAlt && nTexel < pAlt->m_Pixels16.size() && (pAlt->m_Pixels16[nTexel] & 0xFF) == 255)
+            return false;
+    }
+    return true;
 }
 
 // does a raindrop landing at screen point (x, y) hit open ground? Outdoor tiles inside the lot (terrain, patios, paths,
@@ -1133,7 +1641,7 @@ static bool GroundUncovered(CTilePt view, long nX, long nY)
 }
 #endif
 
-static bool IsGroundVisibleAt(float x, float y)
+static bool IsGroundVisibleAt(float x, float y, bool bObjects)
 {
     cFixedWorld *pLot = Lot();
     if (!pLot || !pLot->Floors(0) || !Settings()->m_pHouseViewer)
@@ -1158,10 +1666,13 @@ static bool IsGroundVisibleAt(float x, float y)
     // at the landing pixel (GroundUncovered)
     if (pLot->Floors(1) && (*pLot->Floors(1))[world.nX][world.nY])
         return false;
+    // (bObjects is not used here: the depth buffer cannot tell an object or a Sim from a wall. A raindrop's landing
+    // point behind one is refused like one behind a wall; drops landing in front of it still fall across it.)
     return GroundUncovered(view, nX, nY);
 #else
     RenderContext &rc = Settings()->m_pHouseViewer->Context();
     // objects and Sims: the game's own alpha-tested pick (its scratch record list is kept for the mouse pick)
+    if (bObjects)
     {
         std::vector<PickRecord> saved;
         saved.swap(rc.m_PickRecords);
@@ -1173,7 +1684,7 @@ static bool IsGroundVisibleAt(float x, float y)
             return false;
     }
     // walls and floors have no owning object, so the pick above skips them: walls are pair / blend quads, floor and
-    // water tiles tile quads. Any wall covering the point stands in front of the ground. A tile quad covering it is
+    // water tiles tile quads. A wall that draws at the point (WallQuadDrawsAt) stands in front of the ground. A tile quad covering it is
     // either this tile's own floor / water (its centre maps back to this tile) or an upper-storey floor in front.
     if (nX < 0 || nY < 0)
         return true;
@@ -1186,9 +1697,18 @@ static bool IsGroundVisibleAt(float x, float y)
             if (nIndex < 0 || (size_t)nIndex >= pLayer->m_Records.size())
                 continue;
             const PickQuadRecord &q = pLayer->m_Records[nIndex];
-            if (q.m_nObjectId > 0 || !QuadCoversPoint(q, (float)nX, (float)nY))
+            int nBase = 0;
+            float fU = 0.0f, fV = 0.0f;
+            if (q.m_nObjectId > 0 || !QuadCoversPoint(q, (float)nX, (float)nY, &nBase, &fU, &fV))
                 continue;
-            if (pLayer == &rc.m_WallQuads)
+            if (pLayer != &rc.m_WallQuads)
+            {
+                // a wall: only where it is drawn (not through the clear part of a cut-away or lowered wall)
+                int nKind = pLayer == &rc.m_BlendQuads ? kQuadBlend : pLayer == &rc.m_PairQuads ? kQuadPair : kQuadSprite;
+                if (!WallQuadDrawsAt(rc, q, nKind, nBase, fU, fV))
+                    continue;
+            }
+            else
             {
                 float fCx = 0.0f, fCy = 0.0f;
                 for (int k = 0; k < 6; k++)
@@ -1202,6 +1722,20 @@ static bool IsGroundVisibleAt(float x, float y)
                 FTilePt centreTile = PointToTile(ptCentre);
                 if ((centreTile.nPosX16 >> 4) == tx && (centreTile.nPosY16 >> 4) == ty)
                     continue;           // this tile's own floor / water
+                // a floor on the ground storey (a patio, a path, a neighbour's floor tile) is the surface the rain falls
+                // on, never a cover: only an upper-storey floor stands in front of the ground. The quad is one when the
+                // tile one storey below its centre on screen (a wall is ~3.6 tile heights, 8 << zoom each) has a
+                // second-storey floor over it
+                if (!pLot->Floors(1))
+                    continue;
+                {
+                    ScreenPt16 ptBelow = ptCentre;
+                    ptBelow.nY = (short)(ptCentre.nY + (int)(3.6f * (float)(8 << Global<int>(A::g_nViewScale))));
+                    FTilePt below = PointToTile(ptBelow);
+                    CTilePt w = LotRotate(CTilePt{ (signed char)(below.nPosX16 >> 4), (signed char)(below.nPosY16 >> 4), 1 });
+                    if (w.nX < 0 || w.nY < 0 || w.nX >= 64 || w.nY >= 64 || !(*pLot->Floors(1))[w.nX][w.nY])
+                        continue;
+                }
             }
             return false;
         }
@@ -1416,6 +1950,11 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
     }
     else
         AutoWeather(&nKind, &fTarget);
+    if (!g_bSeasonsOption)                      // the seasons option off: never any weather
+    {
+        nKind = kWeatherClear;
+        fTarget = 0.0f;
+    }
     float fPublishIntensity = fTarget;          // the weather's own intensity, as objects see it
     // a thunderstorm is rain (the same particles: rain <-> storm needs no fade-out) that is always heavy, plus the storm
     // effects, eased in and out on their own
@@ -1446,7 +1985,20 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
         g_fIntensity = g_fIntensity - fEase < fTarget ? fTarget : g_fIntensity - fEase;
     float fStormEase = dtReal * 0.25f;          // ~4 s: the sky darkens and the wind rises a little after the rain
     g_fStorm = Approach(g_fStorm, g_nParticleKind == kWeatherRain ? fStormTarget : 0.0f, fStormEase);
+    // buy / build mode (global Mode: 0 live, 1 build, 2 buy): no weather on screen - the drops, the veil and the
+    // lightning go at once, the loop fades out (UpdateWeatherSound sees no intensity); back in live mode it eases in
+    if (pSim && GlobalAt(pSim, 19) != 0)
+    {
+        g_fIntensity = 0.0f;
+        g_fStorm = 0.0f;
+        g_fFlashAge = -1.0f;
+        g_nBoltPts = 0;
+        g_fThunderIn = -1.0f;
+        g_nParticles = 0;
+        g_nSplashes = 0;
+    }
     UpdateLightning(dt, dtReal);
+    UpdateWeatherSound(nNow);
 
     // ---- the ground follows the season (and settles snow while it snows) ----
     g_fSnowfall = g_nParticleKind == kWeatherSnow ? g_fIntensity : 0.0f;
@@ -1461,6 +2013,9 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
                   (nKind == kWeatherRain || nKind == kWeatherStorm) && fPublishIntensity > 0.0f;
     pSim->SetGlobal(kGlobalRainwear, (short)(g_bRainwear ? 1 : 0));
     pSim->SetGlobal(kGlobalRainwearArt, (short)Seasons_RainwearArt());
+    // the options, for the controller (its season length and weather plan)
+    pSim->SetGlobal(kGlobalSeasonLength, (short)g_nSeasonLength);
+    pSim->SetGlobal(kGlobalSeasonsOptions, (short)SeasonsOptionFlags());
     if (!bController)
     {
         pSim->SetGlobal(kGlobalSeason, (short)Seasons_GetSeason());
@@ -1475,6 +2030,8 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
     bool bResized = nW != g_nViewW || nH != g_nViewH;
     g_nViewW = nW;
     g_nViewH = nH;
+    g_nViewLeft = nLeft;
+    g_nViewTop = nTop;
     g_fPxScale = nH > 900 ? (float)nH / 900.0f : 1.0f;
 
     // ---- particle count follows intensity and screen area ----
@@ -1482,6 +2039,12 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
     // rain grows quadratically: intensity 50 is 900 drops per 1024x768, 100 is a downpour (2700)
     float fAmount = g_nParticleKind == kWeatherRain ? 900.0f * (g_fIntensity + 2.0f * g_fIntensity * g_fIntensity)
                                                     : 1100.0f * g_fIntensity;
+    // a view that is mostly indoors shows less weather: nothing changes up to 25 % indoor floor, then it thins on a smooth
+    // curve to no drops / flakes at all from 85 % (a room in close-up: the grid always catches a little wall or window, so
+    // "fully inside" never reads 100 %), eased ~1.5 s (ViewIndoorShare, measured 4 times a second with the weather sound)
+    g_fVisIndoor = Approach(g_fVisIndoor, g_fViewIndoor, dtReal * 0.7f);
+    if (g_nParticleKind == kWeatherSnow)
+        fAmount *= 1.0f - IndoorThin();     // rain: each drop checks its own landing point (SpawnParticle)
     int nWant = (int)(fAmount * fArea);
     if (nWant > kMaxParticles)
         nWant = kMaxParticles;
@@ -1535,6 +2098,7 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
                     {
                         p.y += fWrapH;
                         p.fGroundY += fWrapH;
+                        p.fStartY += fWrapH;
                     }
                     else if (p.y > (float)nH + 8.0f && g_nParticleKind == kWeatherSnow)
                         p.y -= fWrapH;
@@ -1589,7 +2153,7 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
             p.y += p.vy * dt;
             if (p.y >= p.fGroundY)
             {
-                if (g_nSplashes < kMaxSplashes && p.fAlpha > 0.3f && IsGroundVisibleAt(p.x, p.fGroundY))
+                if (g_nSplashes < kMaxSplashes && !p.bIndoor && p.fAlpha > 0.3f && IsGroundVisibleAt(p.x, p.fGroundY))
                 {
                     Splash &s = g_aSplashes[g_nSplashes++];
                     s.x = p.x;
@@ -1633,6 +2197,7 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
                 if (fRainVeil > 0.45f)
                     fRainVeil = 0.45f;
                 fRainVeil += (0.58f - fRainVeil) * g_fStorm;
+    fRainVeil *= 1.0f - 0.7f * IndoorThin();    // indoors the grey veil lifts too (the room is lit, the rain is outside)
                 FillBlend(t, 40 - (int)(14.0f * g_fStorm), 48 - (int)(16.0f * g_fStorm), 62 - (int)(16.0f * g_fStorm), fRainVeil);
             }
             else
@@ -1645,13 +2210,17 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
                 const Particle &p = g_aParticles[i];
                 if (g_nParticleKind == kWeatherRain)
                 {
+                    // a drop that would land on indoor floor is not drawn; the others fade in (as the Legacy path)
+                    float fAlpha = p.bIndoor ? 0.0f : p.fAlpha * RainFadeIn(p);
+                    if (fAlpha <= 0.0f)
+                        continue;
                     float fVx = p.vx + g_fScrollVelX, fVy = p.vy + g_fScrollVelY;
                     float fFall = sqrtf(p.vx * p.vx + p.vy * p.vy);
                     float fLen = sqrtf(fVx * fVx + fVy * fVy);
                     float fStretch = fLen / fFall;
                     fStretch = fStretch < 1.0f ? 1.0f : (fStretch > 1.6f ? 1.6f : fStretch);
                     SoftLine(t, fL + p.x, fT + p.y, fVx / fLen, fVy / fLen, p.fSize * 0.5f * fStretch, 0.45f * g_fPxScale,
-                             200, 210, 225, p.fAlpha, true);
+                             200, 210, 225, fAlpha, true);
                 }
                 else
                 {
@@ -1744,7 +2313,8 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
             float ax = fVx / fLen, ay = fVy / fLen;
             float fStretch = fLen / fFall;
             fStretch = fStretch < 1.0f ? 1.0f : (fStretch > 1.6f ? 1.6f : fStretch);
-            WriteQuad(v, fL + p.x, fT + p.y, ax, ay, p.fSize * 0.5f * fStretch, 0.9f * g_fPxScale, VtxColor(200, 210, 225, p.fAlpha),
+            WriteQuad(v, fL + p.x, fT + p.y, ax, ay, p.fSize * 0.5f * fStretch, 0.9f * g_fPxScale,
+                      VtxColor(200, 210, 225, p.bIndoor ? 0.0f : p.fAlpha * RainFadeIn(p)),
                       0.0f, 0.0f, 1.0f, 1.0f);
         }
         else

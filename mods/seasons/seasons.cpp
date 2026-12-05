@@ -575,39 +575,132 @@ static const HookTable s_Tables[] = {
     { g_CareerHooks, g_nCareerHooks },
     { g_FolderHooks, g_nFolderHooks },
     { g_PanelHooks, g_nPanelHooks },
+    { g_CharmHooks, g_nCharmHooks },
 };
 
 // ---- options (shown by the mod_options popup; loaders with options only) ----------------------------------------------
-// Registered and logged only so far: the weather and the season length do not read them yet.
+// Published to objects as globals SeasonLength / SeasonsOptions (Seasons.h): the Seasons Controller switches its calendar
+// to the season length (keeping the season) and plans no rain, snow or storms with the weather off. The season length is
+// an INT option in steps of 7 (the popup's value box is 64 px wide: choice names like "14 days (2 weeks)" would not fit),
+// stored as days in mods\options.ini. Without options (an older loader) the defaults apply: 7 days, weather on.
 static void OnSeasonsOption(const char *pszMod, const char *pszKey, int nValue, void *)
 {
-    Seasons_Log("option %s.%s changed to %d (not used yet)", pszMod, pszKey, nValue);
+    if (!_stricmp(pszKey, "season_length"))
+    {
+        int nLen = Seasons_SnapSeasonLength(nValue);
+        Seasons_SetOptions(nLen, Seasons_WeatherEnabled());
+        if (nLen != nValue && s_api && SimsMod_HasOptions(s_api))
+            s_api->SetOption("seasons", "season_length", nLen);     // off the 7-day grid: store the snapped value
+    }
+    else if (!_stricmp(pszKey, "weather"))
+        Seasons_SetOptions(Seasons_SeasonLength(), nValue != 0);
+    else if (!_stricmp(pszKey, "seasons"))
+        Seasons_SetMoreOptions(nValue != 0, Seasons_HolidaysEnabled(), Seasons_WeatherVolume());
+    else if (!_stricmp(pszKey, "holidays"))
+        Seasons_SetMoreOptions(Seasons_SeasonsEnabled(), nValue != 0, Seasons_WeatherVolume());
+    else if (!_stricmp(pszKey, "weather_volume"))
+        Seasons_SetMoreOptions(Seasons_SeasonsEnabled(), Seasons_HolidaysEnabled(), nValue);
+    Seasons_Log("option %s.%s changed to %d: seasons %s, %d days per season, weather %s, holidays %s, weather volume %d",
+                pszMod, pszKey, nValue, Seasons_SeasonsEnabled() ? "on" : "off", Seasons_SeasonLength(),
+                Seasons_WeatherEnabled() ? "on" : "off", Seasons_HolidaysEnabled() ? "on" : "off", Seasons_WeatherVolume());
+}
+
+// also seasons (off: always summer, no weather, bare ground; global SeasonsOptions), holidays (off: no weekend
+// days off; global SeasonsOptions), weather_volume 0..10 (the weather sounds; 0 = none), and the popup's title in the game
+// language ("Seasons Options": an entry of type SIMSMOD_OPT_TITLE, key "title", that the mod_options popup shows as its
+// title instead of a row). Order in the popup = registration order: seasons, weather, days per season, holidays, volume.
+// The options' descriptions, labels and help in the game language (Seasons_OptionText; English before the settings
+// exist). Registering again only updates the texts: the loader keeps the value and calls no callback.
+static int s_nOptionsLang = -1;                 // the language the options were last described in
+
+static int RegisterSeasonsOptions(const SimsLoaderApi *api, int *pnWeather)
+{
+    s_nOptionsLang = Seasons_TextLanguage();
+    SimsModOption title = {};                   // the popup's title (not a row)
+    title.mod = "seasons";
+    title.key = "title";
+    title.label = Seasons_OptionText(10);       // "Seasons Options"
+    title.type = SIMSMOD_OPT_TITLE;
+    api->RegisterOption(&title, 0, 0);
+    SimsModOption seasons = {};
+    seasons.mod = "seasons";
+    seasons.key = "seasons";
+    seasons.label = Seasons_OptionText(4);      // "Seasons (off: always summer)"
+    seasons.help = Seasons_OptionText(5);
+    seasons.type = SIMSMOD_OPT_BOOL;
+    seasons.def = 1;
+    int nSeasons = api->RegisterOption(&seasons, OnSeasonsOption, 0);
+    SimsModOption weather = {};
+    weather.mod = "seasons";
+    weather.key = "weather";
+    weather.label = Seasons_OptionText(0);      // "Weather (rain and snow)"
+    weather.help = Seasons_OptionText(1);       // "Rain, snow and thunderstorms on the lots (off: always dry)"
+    weather.type = SIMSMOD_OPT_BOOL;
+    weather.def = 1;
+    int nWeather = api->RegisterOption(&weather, OnSeasonsOption, 0);
+    if (pnWeather)
+        *pnWeather = nWeather;
+    SimsModOption len = {};
+    len.mod = "seasons";
+    len.key = "season_length";
+    len.label = Seasons_OptionText(2);          // "Days per season"
+    len.help = Seasons_OptionText(3);           // "Sim days in each season: 7 (one week) to 42 (six weeks). Every week ..."
+    len.type = SIMSMOD_OPT_INT;
+    len.def = kSeasonLengthDefault;
+    len.min = kSeasonLengthMin;
+    len.max = kSeasonLengthMax;
+    len.step = kSeasonWeek;
+    int nLen = api->RegisterOption(&len, OnSeasonsOption, 0);
+    SimsModOption hol = {};
+    hol.mod = "seasons";
+    hol.key = "holidays";
+    hol.label = Seasons_OptionText(6);          // "Weekend holidays"
+    hol.help = Seasons_OptionText(7);
+    hol.type = SIMSMOD_OPT_BOOL;
+    hol.def = 1;
+    int nHolidays = api->RegisterOption(&hol, OnSeasonsOption, 0);
+    SimsModOption vol = {};
+    vol.mod = "seasons";
+    vol.key = "weather_volume";
+    vol.label = Seasons_OptionText(8);          // "Weather volume"
+    vol.help = Seasons_OptionText(9);
+    vol.type = SIMSMOD_OPT_INT;
+    vol.def = kWeatherVolumeMax;
+    vol.min = 0;
+    vol.max = kWeatherVolumeMax;
+    vol.step = 1;
+    int nVolume = api->RegisterOption(&vol, OnSeasonsOption, 0);
+    if (pnWeather)                              // the first registration (not a re-description): the values in effect
+        Seasons_SetMoreOptions(nSeasons != 0, nHolidays != 0, nVolume);
+    return nLen;
 }
 
 static void Seasons_RegisterOptions(const SimsLoaderApi *api)
 {
     if (!SimsMod_HasOptions(api))
+    {
+        Seasons_Log("no mod options in this loader: %d days per season, weather on", Seasons_SeasonLength());
         return;
-    SimsModOption weather = {};
-    weather.mod = "seasons";
-    weather.key = "weather";
-    weather.label = "Weather (rain and snow)";
-    weather.help = "Rain and snow fall on the lots";
-    weather.type = SIMSMOD_OPT_BOOL;
-    weather.def = 1;
-    int nWeather = api->RegisterOption(&weather, OnSeasonsOption, 0);
-    SimsModOption len = {};
-    len.mod = "seasons";
-    len.key = "season_length";
-    len.label = "Days per season";
-    len.help = "Sim days in each season without a Seasons Controller";
-    len.type = SIMSMOD_OPT_INT;
-    len.def = Seasons_DefaultSeasonLength();
-    len.min = 1;
-    len.max = 28;
-    len.step = 1;
-    int nLen = api->RegisterOption(&len, OnSeasonsOption, 0);
-    Seasons_Log("options registered: weather = %d, season_length = %d", nWeather, nLen);
+    }
+    int nWeather = 1;
+    int nSaved = RegisterSeasonsOptions(api, &nWeather);
+    int nLen = Seasons_SnapSeasonLength(nSaved);
+    Seasons_SetOptions(nLen, nWeather != 0);
+    if (nLen != nSaved)
+        api->SetOption("seasons", "season_length", nLen);   // a value from the old 1..28 option: onto the 7-day grid
+    Seasons_Log("options registered: weather = %d, season_length = %d (%d days per season), seasons %s, holidays %s, "
+                "weather volume %d", nWeather, nSaved, nLen, Seasons_SeasonsEnabled() ? "on" : "off",
+                Seasons_HolidaysEnabled() ? "on" : "off", Seasons_WeatherVolume());
+}
+
+// called once the game has read its settings (ObjectFolder::Init, the control panel's Init): the options' texts in the
+// game language, when it differs from the one they were registered in
+void Seasons_LocalizeOptions()
+{
+    if (!s_api || !SimsMod_HasOptions(s_api) || s_nOptionsLang < 0 || Seasons_TextLanguage() == s_nOptionsLang)
+        return;
+    RegisterSeasonsOptions(s_api, 0);
+    Seasons_Log("options described in language %d", s_nOptionsLang);
 }
 
 static const GenSig *FindSig(unsigned va)
@@ -626,6 +719,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
     ga::g_exeBase = api->exeBase;
     s_vaGrsState2Next = Va(A::GRS_State2Next);
     s_vaGrsYield = Va(A::GRS_Yield);
+    Seasons_CharmsInit();
 #if !GAME_CC
     s_pPersistentFieldsVersion = &Global<int>(A::s_nPersistentFieldsVersion);
 #endif

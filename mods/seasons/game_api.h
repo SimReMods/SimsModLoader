@@ -723,7 +723,7 @@ namespace ga
             GA_F(GA_O(0x68, 0x64), signed char, m_nCurrentLanguage) GA_F(GA_O(0x6A, 0x66), short, m_nExpansionMask)
         };
     };
-    enum { kEP_Vacation = 0x8, kEP_MakinMagic = 0x80 };
+    enum { kEP_Vacation = 0x8 };
 
     class cSimsApp
     {

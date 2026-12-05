@@ -83,6 +83,7 @@ namespace
         case SIMSMOD_OPT_BOOL: return v ? 1 : 0;
         case SIMSMOD_OPT_INT: return v < d.min ? d.min : (v > d.max ? d.max : v);
         case SIMSMOD_OPT_CHOICE: return v < 0 || v >= d.nChoices ? (d.def >= 0 && d.def < d.nChoices ? d.def : 0) : v;
+        case SIMSMOD_OPT_TITLE: return 0;       // a title has no value
         }
         return v;
     }

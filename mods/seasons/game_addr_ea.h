@@ -83,6 +83,7 @@ GA_FN(TextureAtlasSet_Build,                        0x6a2ed0)
 GA_FN(TerrainTileScratch__EmitQuad,                 0x6a5c40)
 GA_FN(GViewer_PointToTile,                          0x5e0150)
 GA_FN(RenderContext__HitTestScreenPoint,            0x6457a0)
+GA_FN(RenderContext__LoadSprite,                    0x646460)    // VSpriteDecoder *(WallGraphicsCache *, int nSpriteId), thiscall
 GA_FN(cFixedWorld__GetWall,                         0x585aa0)
 GA_FN(TileWalls__GetWallBetweenDir,                 0x63e180)
 GA_FN(ObjectIterator__ObjectIterator,               0x63da50)    // (House *, const CTilePt *, int)
@@ -223,3 +224,24 @@ GA_CODE(PDF_Built2,       0x5ac1bd, 6, Neighbor__GetPersistentDataFields)
 // `pop ebp; ret 4`; edi = this) jump to the mod, which updates the season icon and returns for the function
 GA_CODE(UV_Tail1,         0x4f9801, 5, cWinViewControl__UpdateViewFromCPState)
 GA_CODE(UV_Tail2,         0x4f981e, 5, cWinViewControl__UpdateViewFromCPState)
+// ---- the Seasons charms (SeasonsCharms.cpp), ported from game_addr.h by tools/port_addrs.py (all matched) ----
+GA_FN(CWinMagicBook__Init,                          0x494e90)    // patched inside
+GA_FN(CWinMagicBook__GetSpellDescription,           0x494c90)    // patched inside
+GA_FN(CWinMagicBook__GetSpellTitle,                 0x494d90)    // patched inside
+GA_FN(CWinMagicBook__UpdateDescription,             0x496470)    // patched inside
+GA_FN(Family__LoadSpellsForFamily,                  0x57a160)    // patched inside
+GA_FN(Family__DoStream,                             0x5797e0)    // patched inside: the only live copy of the save loop
+GA_CODE(MB_SpellCount,    0x495726, 10, CWinMagicBook__Init)
+GA_LABEL(MB_SpellCountNext, 0x495730, CWinMagicBook__Init)
+GA_CODE(MB_DescCharm,     0x494d18, 14, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmYes, 0x494d26, CWinMagicBook__GetSpellDescription)
+GA_LABEL(MB_DescCharmNo,  0x494d37, CWinMagicBook__GetSpellDescription)
+GA_CODE(MB_TitleCharm,    0x494e18, 14, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmYes, 0x494e26, CWinMagicBook__GetSpellTitle)
+GA_LABEL(MB_TitleCharmNo, 0x494e37, CWinMagicBook__GetSpellTitle)
+GA_CODE(MB_PageImage,     0x496743, 15, CWinMagicBook__UpdateDescription)
+GA_LABEL(MB_PageNext,     0x496752, CWinMagicBook__UpdateDescription)
+GA_CODE(FAM_LoadSpells,   0x57a1c6, 10, Family__LoadSpellsForFamily)
+GA_LABEL(FAM_LoadSpellsEnd, 0x57a23c, Family__LoadSpellsForFamily)
+GA_CODE(FAM_SaveSpells,   0x579a10, 6, Family__DoStream)
+GA_LABEL(FAM_SaveSpellsEnd, 0x579a99, Family__DoStream)
