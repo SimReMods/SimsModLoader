@@ -23,6 +23,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include <utility>
 #include "simsmod.h"
 
 #ifndef GAME_CC

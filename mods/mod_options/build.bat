@@ -23,6 +23,9 @@ cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\ea\mod_options_ea.dll build\ea\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\ea\mod_options_ea.dll (version %V%)
 if not exist build\cc mkdir build\cc
-cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /DGAME_CC=1 /Fobuild\cc\ mod_options.cpp || exit /b 1
-link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\cc\mod_options_cc.dll build\cc\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
+rem Complete Collection: built with the small runtime and standard library in ..\..\rt98 in place of Visual Studio's,
+rem so the one DLL runs on Windows 98 / XP as well as on newer Windows (..\..\rt98\README.md)
+cl /nologo /Brepro /c /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /Zl /GS- /EHs-c- /GR- /Zc:threadSafeInit- /arch:IA32 /I..\..\rt98\include /DSIMSMOD_98=1 /DGAME_CC=1 /Fobuild\cc\ mod_options.cpp ..\..\rt98\rt98.cpp || exit /b 1
+link /nologo /Brepro /DLL /MACHINE:X86 /NODEFAULTLIB /ENTRY:_DllMainCRTStartup /OPT:REF /OPT:ICF /OUT:build\cc\mod_options_cc.dll build\cc\mod_options.obj build\cc\rt98.obj build\version.res kernel32.lib user32.lib || exit /b 1
+editbin /nologo /SUBSYSTEM:WINDOWS,4.0 /OSVERSION:4.0 build\cc\mod_options_cc.dll >nul 2>&1
 echo built build\cc\mod_options_cc.dll (version %V%)

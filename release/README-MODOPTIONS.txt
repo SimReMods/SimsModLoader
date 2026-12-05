@@ -16,4 +16,4 @@ Uninstall: delete these files from the game folder:
 Keep mods\options.ini if you want your options back after installing it again.
 Then delete the mods folder if nothing else is in it.
 
-If you report a problem, attach mod.log from the game folder.
+{WIN98XP}If you report a problem, attach mod.log from the game folder.
