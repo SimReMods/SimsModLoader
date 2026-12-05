@@ -96,6 +96,10 @@ jobs:
         shell: cmd
         run: mods\seasons_autoupdater\build.bat
 
+      - name: Build catalog_badges
+        shell: cmd
+        run: mods\catalog_badges\build.bat
+
       - name: Package
         shell: pwsh
         run: |
