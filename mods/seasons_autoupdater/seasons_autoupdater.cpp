@@ -1,8 +1,11 @@
 // seasons_autoupdater.cpp - mods\seasons_autoupdater.dll: tells the player when a newer Seasons release is out.
 //
-// At start a background thread asks the GitHub API for the latest release of SimReMods/Seasons, compares its
+// At start a background thread asks the GitHub API for the newest release of SimReMods/Seasons, compares its
 // tag_name with the installed version (written by the Seasons installers) and, if the release is newer, shows its
-// name in a message box that offers to open the release page in the browser.
+// name in a message box that offers to open the release page in the browser. Two tracks, by the installed version:
+//   a release ("1.0.0")              the latest full release only (/releases/latest skips pre-releases)
+//   a pre-release ("...prerelease...", any case)   the highest version among the newest 10 releases, pre-releases and
+//                                    full releases alike (/releases?per_page=10; drafts are not listed to anyone)
 // Only when <game>\autoupdater.txt exists (any content): the Seasons installer creates it if the player opts in.
 //
 // Only the Windows API does the HTTPS (no TLS library in the DLL). api.github.com needs TLS 1.2 with AES-GCM, so the
@@ -26,13 +29,15 @@ extern "C" __declspec(dllexport) const unsigned SimsMod_Games =
 static const SimsLoaderApi *s_api;
 
 static const char kAgent[] = "seasons-autoupdater";
-static const char kUrl[] = "https://api.github.com/repos/SimReMods/Seasons/releases/latest";
+static const char kHost[] = "https://api.github.com";
 static const wchar_t kHostW[] = L"api.github.com";
-static const wchar_t kPathW[] = L"/repos/SimReMods/Seasons/releases/latest";
-static const char kPage[] = "https://github.com/SimReMods/Seasons/releases/latest";
+static const char kLatestPath[] = "/repos/SimReMods/Seasons/releases/latest";       // one object: the latest full release
+static const char kListPath[] = "/repos/SimReMods/Seasons/releases?per_page=10";    // an array, newest first
+static const char kLatestPage[] = "https://github.com/SimReMods/Seasons/releases/latest";
+static const char kPagePrefix[] = "https://github.com/SimReMods/Seasons/releases/";  // a release's html_url must start so
 
-// GETs kUrl with WinINet into buf (0-terminated). Returns the HTTP status, 0 on a network error (*pErr).
-static int GetWinInet(char *buf, unsigned cap, DWORD *pErr)
+// GETs kHost + pszPath with WinINet into buf (0-terminated). Returns the HTTP status, 0 on a network error (*pErr).
+static int GetWinInet(const char *pszPath, char *buf, unsigned cap, DWORD *pErr)
 {
     int status = 0;
     *pErr = 0;
@@ -42,7 +47,9 @@ static int GetWinInet(char *buf, unsigned cap, DWORD *pErr)
     InternetSetOptionA(hNet, INTERNET_OPTION_CONNECT_TIMEOUT, &ms, sizeof ms);
     InternetSetOptionA(hNet, INTERNET_OPTION_RECEIVE_TIMEOUT, &ms, sizeof ms);
     InternetSetOptionA(hNet, INTERNET_OPTION_SEND_TIMEOUT, &ms, sizeof ms);
-    HINTERNET hUrl = InternetOpenUrlA(hNet, kUrl, "Accept: application/vnd.github+json\r\n", (DWORD)-1,
+    char szUrl[256];
+    wsprintfA(szUrl, "%s%s", kHost, pszPath);
+    HINTERNET hUrl = InternetOpenUrlA(hNet, szUrl, "Accept: application/vnd.github+json\r\n", (DWORD)-1,
                                       INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
                                       INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI, 0);
     if (hUrl)
@@ -101,14 +108,16 @@ static bool LoadWinHttp()
 }
 
 // The same with WinHTTP and TLS 1.2 asked for (off by default on Windows 7; needs KB3140245).
-static int GetWinHttp(char *buf, unsigned cap, DWORD *pErr)
+static int GetWinHttp(const char *pszPath, char *buf, unsigned cap, DWORD *pErr)
 {
     int status = 0;
     *pErr = 0;
     if (!LoadWinHttp()) { *pErr = ERROR_MOD_NOT_FOUND; return 0; }
+    wchar_t szPathW[256];
+    MultiByteToWideChar(CP_ACP, 0, pszPath, -1, szPathW, 256);
     HWINHTTP hSes = W.Open(L"seasons-autoupdater", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY_, 0, 0, 0);
     HWINHTTP hCon = hSes ? W.Connect(hSes, kHostW, 443, 0) : 0;
-    HWINHTTP hReq = hCon ? W.OpenRequest(hCon, L"GET", kPathW, 0, 0, 0, WINHTTP_FLAG_SECURE_) : 0;
+    HWINHTTP hReq = hCon ? W.OpenRequest(hCon, L"GET", szPathW, 0, 0, 0, WINHTTP_FLAG_SECURE_) : 0;
     if (hReq)
     {
         W.SetTimeouts(hReq, 5000, 5000, 5000, 5000);
@@ -133,7 +142,7 @@ static int GetWinHttp(char *buf, unsigned cap, DWORD *pErr)
     return status;
 }
 
-// ---- JSON: the string value of a key of the top-level object ----------------------------------------------------------
+// ---- JSON: the string value of a key of one object (the reply, or one release of the list) ---------------------------
 // Skips a JSON string starting at p (on its opening quote); returns the character after the closing quote.
 static const char *SkipString(const char *p)
 {
@@ -155,7 +164,8 @@ static int Hex4(const char *p)
     return v;
 }
 
-// Finds "key": "<value>" at depth 1 and decodes the value (UTF-8 and \ escapes) into out as UTF-16.
+// Finds "key": "<value>" of the object json starts at (depth 1 in it; the search ends with the object) and decodes the
+// value (UTF-8 and \ escapes) into out as UTF-16.
 static bool JsonTopString(const char *json, const char *key, wchar_t *out, unsigned cap)
 {
     int depth = 0;
@@ -164,7 +174,7 @@ static bool JsonTopString(const char *json, const char *key, wchar_t *out, unsig
     {
         char c = *p;
         if (c == '{' || c == '[') { ++depth; ++p; continue; }
-        if (c == '}' || c == ']') { --depth; ++p; continue; }
+        if (c == '}' || c == ']') { if (--depth <= 0) return false; ++p; continue; }
         if (c != '"') { ++p; continue; }
         const char *end = SkipString(p);
         bool match = depth == 1 && (unsigned)(end - p) == keyLen + 2 && !memcmp(p + 1, key, keyLen);
@@ -248,6 +258,9 @@ static int CompareVersions(const char *a, const char *b)
     for (int i = 0; i < 4; ++i)
         if (ca[i] != cb[i]) return ca[i] > cb[i] ? 1 : -1;
     if (pa == ea || pb == eb) return (pa == ea) - (pb == eb);       // a release is newer than its pre-releases
+    // "prerelease..." is older than any other suffix of the same version (1.0-prerelease5 < 1.0-beta < 1.0)
+    bool bPreA = ea - pa >= 10 && !_strnicmp(pa, "prerelease", 10), bPreB = eb - pb >= 10 && !_strnicmp(pb, "prerelease", 10);
+    if (bPreA != bPreB) return bPreA ? -1 : 1;
     while (pa < ea && pb < eb)                                      // natural order: prerelease10 > prerelease9
     {
         if (IsDigit(*pa) && IsDigit(*pb))
@@ -326,13 +339,18 @@ static DWORD WINAPI CheckThread(void *)
                    vi.dwMajorVersion, vi.dwMinorVersion, installed);
         return 0;
     }
-    static char json[256 * 1024];                                   // the reply lists the assets too: ~8 KB today
+    // the track: an installed pre-release also hears about newer pre-releases, a release only about releases
+    bool bPre = false;
+    for (const char *q = installed; *q && !bPre; ++q)
+        bPre = !_strnicmp(q, "prerelease", 10);
+    const char *pszPath = bPre ? kListPath : kLatestPath;
+    static char json[512 * 1024];                                   // each release lists its assets too: ~8 KB each today
     DWORD err;
-    int status = GetWinInet(json, sizeof json, &err);
+    int status = GetWinInet(pszPath, json, sizeof json, &err);
     if (!status && win7)
     {
         s_api->Log("[autoupdater] WinINet failed (error %lu), trying WinHTTP with TLS 1.2", err);
-        status = GetWinHttp(json, sizeof json, &err);
+        status = GetWinHttp(pszPath, json, sizeof json, &err);
     }
     if (status != 200)
     {
@@ -341,27 +359,63 @@ static DWORD WINAPI CheckThread(void *)
                         win7 ? " - Windows 7 needs IE11 or update KB3140245 for TLS 1.2" : "");
         return 0;
     }
-    wchar_t wtag[64], wname[256];
-    if (!JsonTopString(json, "tag_name", wtag, 64))
+    // the candidate: the one object (release track), or the highest version in the list (pre-release track)
+    char tag[64] = "";
+    wchar_t wname[256] = L"", wurl[256] = L"";
+    int depth = 0;
+    for (const char *p = json; *p; ++p)
     {
-        s_api->Log("[autoupdater] no tag_name in the reply");
+        if (*p == '"') { p = SkipString(p) - 1; continue; }
+        if (*p == '[') { ++depth; continue; }
+        if (*p == ']' || *p == '}') { --depth; continue; }
+        if (*p != '{') continue;
+        bool bRelease = bPre ? depth == 1 : depth == 0;          // a list element, or the reply itself
+        ++depth;
+        if (!bRelease)
+            continue;
+        wchar_t wtag[64], wn[256], wu[256];
+        if (!JsonTopString(p, "tag_name", wtag, 64))
+            continue;
+        char t8[64];
+        unsigned i = 0;
+        for (; wtag[i] && i + 1 < sizeof t8; ++i) t8[i] = wtag[i] < 0x80 ? (char)wtag[i] : '?';
+        t8[i] = 0;
+        if (tag[0] && CompareVersions(t8, tag) <= 0)
+            continue;
+        lstrcpyA(tag, t8);
+        if (!JsonTopString(p, "name", wn, 256) || !wn[0]) lstrcpynW(wn, wtag, 256);
+        lstrcpynW(wname, wn, 256);
+        wurl[0] = 0;
+        if (JsonTopString(p, "html_url", wu, 256))
+            lstrcpynW(wurl, wu, 256);
+        if (!bPre)
+            break;
+    }
+    if (!tag[0])
+    {
+        s_api->Log("[autoupdater] no release (tag_name) in the reply");
         return 0;
     }
-    if (!JsonTopString(json, "name", wname, 256) || !wname[0]) lstrcpynW(wname, wtag, 256);
-    char tag[64];
-    unsigned i = 0;
-    for (; wtag[i] && i + 1 < sizeof tag; ++i) tag[i] = wtag[i] < 0x80 ? (char)wtag[i] : '?';
-    tag[i] = 0;
     int cmp = CompareVersions(tag, installed);
-    s_api->Log("[autoupdater] installed %s, latest release %s: %s", installed, tag,
+    s_api->Log("[autoupdater] installed %s (%s track), newest %s: %s", installed, bPre ? "pre-release" : "release", tag,
                cmp > 0 ? "newer, telling the player" : "up to date");
     if (cmp <= 0) return 0;
 
+    // the page: that release's own (a pre-release is not on /releases/latest), only if it is a Seasons release page
+    char page[256];
+    lstrcpyA(page, kLatestPage);
+    if (bPre && wurl[0])
+    {
+        char u8[256];
+        WideCharToMultiByte(CP_ACP, 0, wurl, -1, u8, sizeof u8, 0, 0);
+        if (!strncmp(u8, kPagePrefix, sizeof kPagePrefix - 1))
+            lstrcpyA(page, u8);
+    }
     wchar_t winst[64], text[512];
     MultiByteToWideChar(CP_ACP, 0, installed, -1, winst, 64);
     wsprintfW(text, L"%s is out.\n\nYou have Seasons %s. Open the download page?", wname, winst);
     if (MessageBoxW(0, text, L"The Sims: Seasons", MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES)
-        ShellExecuteA(0, "open", kPage, 0, 0, SW_SHOWNORMAL);
+        ShellExecuteA(0, "open", page, 0, 0, SW_SHOWNORMAL);
     return 0;
 }
 

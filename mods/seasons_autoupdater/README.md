@@ -3,17 +3,26 @@
 `mods\seasons_autoupdater.dll`: one DLL for every game (Legacy Collection from Steam / EA app, Complete Collection),
 shipped in `seasons-DO-NOT-DOWNLOAD.zip`.
 
-At start a background thread GETs `https://api.github.com/repos/SimReMods/Seasons/releases/latest`, compares its
-`tag_name` with the installed version and, when the release is newer, shows its `name` in a Yes / No box that opens
-`https://github.com/SimReMods/Seasons/releases/latest`.
+At start a background thread asks the GitHub API for the newest Seasons release, compares its `tag_name` with the
+installed version and, when the release is newer, shows its `name` in a Yes / No box that opens the release's page.
+Two tracks, by the installed version:
+
+- a release (no "prerelease" in the version): `https://api.github.com/repos/SimReMods/Seasons/releases/latest`, the
+  latest full release only (it skips releases marked as pre-release on GitHub); the box opens
+  `https://github.com/SimReMods/Seasons/releases/latest`
+- a pre-release ("prerelease" anywhere in the version, any case): `.../releases?per_page=10`, the highest version among
+  the newest 10 releases, pre-releases and full releases alike (drafts are not listed); the box opens that release's
+  `html_url` when it is a `https://github.com/SimReMods/Seasons/releases/` page
+
+Details:
 
 - Opt-in: nothing happens unless `<game>\autoupdater.txt` exists (any content). The Seasons installer creates it when
   the player ticks the box and deletes it when not.
 - Installed version: `<game>\SeasonsSetup\version.txt` (Windows 10 / 11 installer), else the `version <v>` line of
   `<game>\SeasonsSetup\STATE9X.TXT` (Windows 98 / XP / 7 installer). Neither: no check.
-- Versions compare like the installer's `VersionUtil`: `1.2.3[.4]`, a release is newer than its pre-releases,
-  pre-release tags in natural order (`prerelease10` > `prerelease9`).
-- `/releases/latest` skips releases marked as pre-release on GitHub.
+- Versions: `1.2.3[.4]` (missing parts are 0, so `1.0` is `1.0.0`), then the text after `-`. For one version a
+  `prerelease` suffix is older than any other suffix, which is older than the full release
+  (`1.0-prerelease5` < `1.0-beta` < `1.0`); suffixes compare in natural order (`prerelease10` > `prerelease9`).
 - HTTPS through the system only (api.github.com needs TLS 1.2 with AES-GCM): WinINet; on Windows 7 without IE11 WinHTTP
   with TLS 1.2 (KB3140245). Older than Windows 7: skipped. Built with rt98, so it still loads on Windows 98 / XP.
 - Every failure is one line in `mod.log`; nothing waits for the network.
