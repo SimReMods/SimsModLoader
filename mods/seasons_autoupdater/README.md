@@ -3,9 +3,9 @@
 `mods\seasons_autoupdater.dll`: one DLL for every game (Legacy Collection from Steam / EA app, Complete Collection),
 shipped in `seasons-DO-NOT-DOWNLOAD.zip`.
 
-At start a background thread asks the GitHub API for the newest Seasons release, compares its `tag_name` with the
-installed version and, when the release is newer, shows its `name` in a Yes / No box that opens the release's page.
-Two tracks, by the installed version:
+At start it asks the GitHub API for the newest Seasons release, compares its `tag_name` with the installed version
+and, when the release is newer, shows its `name` in a Yes / No box that opens the release's page. Two tracks, by the
+installed version:
 
 - a release (no "prerelease" in the version): `https://api.github.com/repos/SimReMods/Seasons/releases/latest`, the
   latest full release only (it skips releases marked as pre-release on GitHub); the box opens
@@ -25,4 +25,10 @@ Details:
   (`1.0-prerelease5` < `1.0-beta` < `1.0`); suffixes compare in natural order (`prerelease10` > `prerelease9`).
 - HTTPS through the system only (api.github.com needs TLS 1.2 with AES-GCM): WinINet; on Windows 7 without IE11 WinHTTP
   with TLS 1.2 (KB3140245). Older than Windows 7: skipped. Built with rt98, so it still loads on Windows 98 / XP.
-- Every failure is one line in `mod.log`; nothing waits for the network.
+- The box and the game: a Windows message box cannot show over the fullscreen game, so the game waits up to 1 s for
+  GitHub and, when the answer comes in time, shows the box before it goes on loading. A slower answer lets the game
+  load; the box is shown when the answer comes (it may stay behind a fullscreen game) and the update is noted in
+  `there_is_an_update.txt` (version tag, name, page). The next start then shows the box at once, before loading, without
+  asking GitHub, and deletes the file; a noted version that is no longer newer than the installed one is just deleted.
+  The file is kept in the game folder (Complete Collection) or in Documents (Legacy Collection).
+- Every failure is one line in `mod.log`.

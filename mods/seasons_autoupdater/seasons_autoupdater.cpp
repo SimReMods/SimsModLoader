@@ -2,7 +2,13 @@
 //
 // At start a background thread asks the GitHub API for the newest release of SimReMods/Seasons, compares its
 // tag_name with the installed version (written by the Seasons installers) and, if the release is newer, shows its
-// name in a message box that offers to open the release page in the browser. Two tracks, by the installed version:
+// name in a Yes / No box that offers to open the release page in the browser. The game waits for the answer up to 1 s
+// and shows the box before it goes on loading (a Windows message box cannot show over the fullscreen game once it is
+// up). A slower answer lets the game load: the box is shown when it comes (it may stay behind a fullscreen game) and the
+// update is noted in there_is_an_update.txt, so the next start shows the box at once, before loading, without asking
+// GitHub (the file: version tag, name, page; it is deleted when shown, or when that version is no longer newer). Kept in
+// the game folder (Complete Collection) or in Documents (Legacy Collection: the game folder is not writable).
+// Two tracks, by the installed version:
 //   a release ("1.0.0")              the latest full release only (/releases/latest skips pre-releases)
 //   a pre-release ("...prerelease...", any case)   the highest version among the newest 10 releases, pre-releases and
 //                                    full releases alike (/releases?per_page=10; drafts are not listed to anyone)
@@ -313,22 +319,93 @@ static bool InstalledVersion(char *out, unsigned cap)
     return false;
 }
 
-static DWORD WINAPI CheckThread(void *)
+// ---- the box, and the update noted for the next start ---------------------------------------------------------------
+static char s_szInstalled[64];
+static bool s_bNewer;                           // the check found a newer release: s_szTag / s_szName / s_szPage
+static char s_szTag[64], s_szPage[256];
+static wchar_t s_szName[256];
+static volatile LONG s_nWait;                   // 0: SimsMod_Init still waits, 1: it gave up (late answer), 2: answered
+
+// Yes / No; Yes opens the release page (the game waits, so no fullscreen window hides the box)
+static void ShowBox(const wchar_t *pszName, const char *pszPage)
 {
-    // opt-in: the Seasons installer creates autoupdater.txt when the player ticks the box, and deletes it when not
-    char optin[MAX_PATH];
-    wsprintfA(optin, "%s\\autoupdater.txt", s_api->exeDir);
-    if (GetFileAttributesA(optin) == INVALID_FILE_ATTRIBUTES)
+    wchar_t winst[64], text[512];
+    MultiByteToWideChar(CP_ACP, 0, s_szInstalled, -1, winst, 64);
+    wsprintfW(text, L"%s is out.\n\nYou have Seasons %s. Open the download page?", pszName, winst);
+    int nAnswer = MessageBoxW(0, text, L"The Sims: Seasons", MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
+    s_api->Log("[autoupdater] the player answered %s", nAnswer == IDYES ? "Yes: opening the page" : "No");
+    if (nAnswer == IDYES)
+        ShellExecuteA(0, "open", pszPage, 0, 0, SW_SHOWNORMAL);
+}
+
+// there_is_an_update.txt: the game folder (Complete Collection), else Documents (looked up at run time: the DLL also
+// loads on Windows 98, whose shell32 may not have SHGetFolderPathA)
+static bool PendingPath(char *pszPath)
+{
+    if (SimsMod_GetGame(s_api) == SIMSMOD_GAME_COMPLETE)
     {
-        s_api->Log("[autoupdater] no autoupdater.txt in the game folder, not checking for updates");
-        return 0;
+        wsprintfA(pszPath, "%s\\there_is_an_update.txt", s_api->exeDir);
+        return true;
     }
-    char installed[64];
-    if (!InstalledVersion(installed, sizeof installed))
+    typedef HRESULT(WINAPI *PFN_SHGetFolderPathA)(HWND, int, HANDLE, DWORD, LPSTR);
+    HMODULE hShell = GetModuleHandleA("shell32.dll");
+    PFN_SHGetFolderPathA pfn = hShell ? (PFN_SHGetFolderPathA)GetProcAddress(hShell, "SHGetFolderPathA") : 0;
+    char szDocs[MAX_PATH];
+    if (!pfn || pfn(0, 0x0005 /* CSIDL_PERSONAL */, 0, 0, szDocs) != 0)
+        return false;
+    wsprintfA(pszPath, "%s\\there_is_an_update.txt", szDocs);
+    return true;
+}
+
+// three lines: the version tag, the name (UTF-8), the page
+static void SavePending()
+{
+    char szPath[MAX_PATH], szName[512], buf[1024];
+    if (!PendingPath(szPath))
+        return;
+    WideCharToMultiByte(CP_UTF8, 0, s_szName, -1, szName, sizeof szName, 0, 0);
+    int n = wsprintfA(buf, "%s\r\n%s\r\n%s\r\n", s_szTag, szName, s_szPage);
+    HANDLE h = CreateFileA(szPath, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    DWORD nDone = 0;
+    bool bOk = h != INVALID_HANDLE_VALUE && WriteFile(h, buf, (DWORD)n, &nDone, 0) && nDone == (DWORD)n;
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    s_api->Log("[autoupdater] %s %s", bOk ? "noted the update for the next start in" : "could not write", szPath);
+}
+
+static bool LoadPending(char *pszTag, wchar_t *pszName, char *pszPage)
+{
+    char szPath[MAX_PATH], buf[1024];
+    if (!PendingPath(szPath))
+        return false;
+    HANDLE h = CreateFileA(szPath, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD n = 0;
+    ReadFile(h, buf, sizeof buf - 1, &n, 0);
+    CloseHandle(h);
+    DeleteFileA(szPath);                        // shown once (a newer release found later notes it again)
+    buf[n] = 0;
+    char *apLine[3] = {};
+    char *q = buf;
+    for (int i = 0; i < 3 && *q; i++)
     {
-        s_api->Log("[autoupdater] no SeasonsSetup\\version.txt or STATE9X.TXT, not checking for updates");
-        return 0;
+        apLine[i] = q;
+        while (*q && *q != '\r' && *q != '\n') ++q;
+        while (*q == '\r' || *q == '\n') *q++ = 0;
     }
+    if (!apLine[0] || !apLine[0][0] || !apLine[2] || strncmp(apLine[2], kPagePrefix, sizeof kPagePrefix - 1))
+        return false;
+    lstrcpynA(pszTag, apLine[0], 64);
+    MultiByteToWideChar(CP_UTF8, 0, apLine[1] ? apLine[1] : apLine[0], -1, pszName, 256);
+    lstrcpynA(pszPage, apLine[2], 256);
+    return true;
+}
+
+// asks GitHub; s_bNewer and the release when it is newer than the installed version
+static void Check()
+{
+    const char *installed = s_szInstalled;
     OSVERSIONINFOA vi = { sizeof vi };
 #pragma warning(suppress: 4996)
     GetVersionExA(&vi);                         // without a manifest 8.1 and newer report 6.2: enough to tell 7 apart
@@ -337,7 +414,7 @@ static DWORD WINAPI CheckThread(void *)
     {
         s_api->Log("[autoupdater] Windows %lu.%lu: checking for updates needs Windows 7 or newer (installed %s)",
                    vi.dwMajorVersion, vi.dwMinorVersion, installed);
-        return 0;
+        return;
     }
     // the track: an installed pre-release also hears about newer pre-releases, a release only about releases
     bool bPre = false;
@@ -357,7 +434,7 @@ static DWORD WINAPI CheckThread(void *)
         if (status) s_api->Log("[autoupdater] api.github.com answered HTTP %d, not checking for updates", status);
         else s_api->Log("[autoupdater] could not reach api.github.com (error %lu)%s, not checking for updates", err,
                         win7 ? " - Windows 7 needs IE11 or update KB3140245 for TLS 1.2" : "");
-        return 0;
+        return;
     }
     // the candidate: the one object (release track), or the highest version in the list (pre-release track)
     char tag[64] = "";
@@ -394,12 +471,12 @@ static DWORD WINAPI CheckThread(void *)
     if (!tag[0])
     {
         s_api->Log("[autoupdater] no release (tag_name) in the reply");
-        return 0;
+        return;
     }
     int cmp = CompareVersions(tag, installed);
     s_api->Log("[autoupdater] installed %s (%s track), newest %s: %s", installed, bPre ? "pre-release" : "release", tag,
                cmp > 0 ? "newer, telling the player" : "up to date");
-    if (cmp <= 0) return 0;
+    if (cmp <= 0) return;
 
     // the page: that release's own (a pre-release is not on /releases/latest), only if it is a Seasons release page
     char page[256];
@@ -411,23 +488,63 @@ static DWORD WINAPI CheckThread(void *)
         if (!strncmp(u8, kPagePrefix, sizeof kPagePrefix - 1))
             lstrcpyA(page, u8);
     }
-    wchar_t winst[64], text[512];
-    MultiByteToWideChar(CP_ACP, 0, installed, -1, winst, 64);
-    wsprintfW(text, L"%s is out.\n\nYou have Seasons %s. Open the download page?", wname, winst);
-    if (MessageBoxW(0, text, L"The Sims: Seasons", MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES)
-        ShellExecuteA(0, "open", page, 0, 0, SW_SHOWNORMAL);
+    lstrcpyA(s_szTag, tag);
+    lstrcpynW(s_szName, wname, 256);
+    lstrcpyA(s_szPage, page);
+    s_bNewer = true;
+}
+
+static DWORD WINAPI CheckThread(void *)
+{
+    Check();
+    if (InterlockedCompareExchange(&s_nWait, 2, 0) == 0)
+        return 0;                               // in time: SimsMod_Init shows the box before the game goes on
+    if (s_bNewer)                               // late: the game is loading - note it for the next start, and tell now
+    {
+        SavePending();
+        ShowBox(s_szName, s_szPage);
+    }
     return 0;
 }
 
 extern "C" __declspec(dllexport) int SimsMod_Init(const SimsLoaderApi *api)
 {
     s_api = api;
+    // opt-in: the Seasons installer creates autoupdater.txt when the player ticks the box, and deletes it when not
+    char optin[MAX_PATH];
+    wsprintfA(optin, "%s\\autoupdater.txt", api->exeDir);
+    if (GetFileAttributesA(optin) == INVALID_FILE_ATTRIBUTES)
+    {
+        api->Log("[autoupdater] no autoupdater.txt in the game folder, not checking for updates");
+        return 0;
+    }
+    if (!InstalledVersion(s_szInstalled, sizeof s_szInstalled))
+    {
+        api->Log("[autoupdater] no SeasonsSetup\\version.txt or STATE9X.TXT, not checking for updates");
+        return 0;
+    }
+    // an update a slow answer found last time: the box at once, before the game goes on loading
+    char tag[64], page[256];
+    wchar_t name[256];
+    if (LoadPending(tag, name, page))
+    {
+        if (CompareVersions(tag, s_szInstalled) > 0)
+        {
+            api->Log("[autoupdater] update %s noted last time (installed %s): telling the player", tag, s_szInstalled);
+            ShowBox(name, page);
+            return 0;
+        }
+        api->Log("[autoupdater] update %s noted last time is not newer than the installed %s: dropped", tag, s_szInstalled);
+    }
     HANDLE h = CreateThread(0, 0, CheckThread, 0, 0, 0);
     if (!h)
     {
         api->Log("[autoupdater] CreateThread failed (%lu)", GetLastError());
         return 1;
     }
+    WaitForSingleObject(h, 1000);               // the game waits up to 1 s for the answer
     CloseHandle(h);
+    if (InterlockedCompareExchange(&s_nWait, 1, 0) != 0 && s_bNewer)
+        ShowBox(s_szName, s_szPage);            // answered in time: before the game goes on loading
     return 0;
 }
