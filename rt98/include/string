@@ -54,7 +54,9 @@ namespace std
 
         string &assign(const char *p, size_t n)
         {
-            if (p >= m_p && p <= m_p + m_n)                // a part of this string
+            // a part of this string (only when it owns a buffer: every empty string shares Empty(), and copying an empty
+            // one through a temporary would end here again, forever)
+            if (m_cap && p >= m_p && p <= m_p + m_n)
             {
                 string t(p, n);
                 return *this = std::move(t);
@@ -111,7 +113,7 @@ namespace std
 
         string &append(const char *p, size_t n)
         {
-            if (p >= m_p && p <= m_p + m_n)
+            if (m_cap && p >= m_p && p <= m_p + m_n)
             {
                 string t(p, n);
                 return append(t.m_p, t.m_n);
