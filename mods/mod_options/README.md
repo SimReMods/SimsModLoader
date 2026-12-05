@@ -6,13 +6,13 @@ mods registered with the loader, grouped under each mod's name:
 - on / off options: the Options panel's check box
 - numbers: the value between previous / next arrows, which step it within its range
 - choices: the choice's name between the same arrows
-- **OK** saves what changed, **Cancel** drops it; **Next** / **Back** when the options fill more than one page
+- **OK** saves what changed, **Cancel** drops it; all the options on one screen, one mod below another
 
 Values are kept by the loader in `mods\options.ini` (`[mod]`, `key=value`), and each mod is told about a change when
 OK is pressed. Needs a loader (`winmm.dll`) with mod options; with an older one the mod logs that and stays off.
 
-Builds: `mod_options_steam.dll` (Legacy Collection from Steam), `cc\mod_options_cc.dll` (Complete Collection, 2003).
-The EA app build comes later.
+Builds: `mod_options_steam.dll` (Legacy Collection from Steam), `ea\mod_options_ea.dll` (Legacy Collection from the
+EA app), `cc\mod_options_cc.dll` (Complete Collection, 2003).
 
 ## For mod authors
 

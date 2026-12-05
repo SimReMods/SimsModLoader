@@ -1,7 +1,6 @@
 @echo off
-rem Builds build\mod_options_steam.dll (Legacy Collection from Steam) and build\cc\mod_options_cc.dll (Complete
-rem Collection). The EA app build (build\ea\mod_options_ea.dll) comes later. Run from the "x86 Native Tools Command
-rem Prompt for VS".
+rem Builds build\mod_options_steam.dll (Legacy Collection from Steam), build\ea\mod_options_ea.dll (the EA app) and
+rem build\cc\mod_options_cc.dll (Complete Collection). Run from the "x86 Native Tools Command Prompt for VS".
 setlocal
 cd /d "%~dp0"
 if not exist build mkdir build
@@ -19,6 +18,10 @@ rc /nologo /i build /fo build\version.res version.rc || exit /b 1
 cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /Fobuild\ mod_options.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\mod_options_steam.dll build\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
 echo built build\mod_options_steam.dll (version %V%)
+if not exist build\ea mkdir build\ea
+cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /DGAME_EA=1 /Fobuild\ea\ mod_options.cpp || exit /b 1
+link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\ea\mod_options_ea.dll build\ea\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1
+echo built build\ea\mod_options_ea.dll (version %V%)
 if not exist build\cc mkdir build\cc
 cl /nologo /Brepro /c /MT /GS /EHsc /O2 /Oy- /std:c++17 /W3 /I..\..\include /wd4996 /DGAME_CC=1 /Fobuild\cc\ mod_options.cpp || exit /b 1
 link /nologo /Brepro /DLL /MACHINE:X86 /OPT:REF /OPT:ICF /OUT:build\cc\mod_options_cc.dll build\cc\mod_options.obj build\version.res kernel32.lib user32.lib || exit /b 1

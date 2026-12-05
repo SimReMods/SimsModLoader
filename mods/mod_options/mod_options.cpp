@@ -1,8 +1,8 @@
 // mod_options.cpp - mods\mod_options_*.dll: a "Mods" button in the game's Options panel that opens a popup with every
 // option the mods registered with the loader (SimsLoaderApi::RegisterOption), grouped under each mod's name. A check box
 // per on / off option, "- value +" for a number, the choice's name between the same two buttons for a choice. OK saves
-// what changed (SimsLoaderApi::SetOption: mods\options.ini, and the mod's change callback), Cancel drops it. Next /
-// Back when the options do not fit on one page.
+// what changed (SimsLoaderApi::SetOption: mods\options.ini, and the mod's change callback), Cancel drops it. All the
+// options on one screen, one mod below another.
 //
 // Everything on screen is the game's own: the popup is drawn and built as the game's message boxes are, with the
 // dialog frame art and the standard labels and push buttons the game's control manager makes for its dialogs; the
@@ -12,7 +12,9 @@
 // panel's own command handler is not involved) and the popup, a cTSWin whose vtable is a copy of cTSWin's with the
 // paint, command, mouse and destructor slots replaced; its paint draws the frame art as the message box's does.
 //
-// Builds: the Legacy Collection from Steam (default) and the Complete Collection (GAME_CC=1). GA_O(legacy, cc) picks a
+// Builds: the Legacy Collection from Steam (default), from the EA app (GAME_EA=1: the Steam code relinked at other
+// addresses, game_addr_ea.h generated from game_addr.h by tools/port_addrs.py; the class layouts are the same) and the
+// Complete Collection (GAME_CC=1). GA_O(legacy, cc) picks a
 // class offset or vtable slot where the 2003 layout differs. 2003: the windows paint in software into 16-bit buffers,
 // and the buttons repaint over a captured background. Legacy: the message box's own paint function draws the frame,
 // with the popup holding the frame art where the message box holds it.
@@ -26,10 +28,17 @@
 #ifndef GAME_CC
 #define GAME_CC 0
 #endif
+#ifndef GAME_EA
+#define GAME_EA 0
+#endif
 #if GAME_CC
 #define GA_O(legacy, cc) (cc)
 #define GA_ADDR_FILE "game_addr_cc.h"
 #define GA_SIGS_FILE "gen_sigs_cc.h"
+#elif GAME_EA
+#define GA_O(legacy, cc) (legacy)
+#define GA_ADDR_FILE "game_addr_ea.h"
+#define GA_SIGS_FILE "gen_sigs_ea.h"
 #else
 #define GA_O(legacy, cc) (legacy)
 #define GA_ADDR_FILE "game_addr.h"
@@ -50,7 +59,8 @@ namespace A
 
 #include GA_SIGS_FILE
 
-extern "C" __declspec(dllexport) const unsigned SimsMod_Games = GAME_CC ? SIMSMOD_GAME_COMPLETE : SIMSMOD_GAME_LEGACY;
+extern "C" __declspec(dllexport) const unsigned SimsMod_Games =
+    GAME_CC ? SIMSMOD_GAME_COMPLETE : GAME_EA ? SIMSMOD_GAME_LEGACY_EA : SIMSMOD_GAME_LEGACY;
 
 static const SimsLoaderApi *s_api;
 static unsigned s_exeBase;

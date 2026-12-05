@@ -37,6 +37,7 @@ PACKAGES = {
     'eyedropper': ('README-EYEDROPPER.txt', ('steam', 'ea', 'cc'), ''),
     'all_cheats': ('README-ALLCHEATS.txt', ('steam', 'ea', 'cc'), ''),
     'catalog_badges': ('README-CATALOGBADGES.txt', ('steam', 'ea', 'cc'), ''),
+    'mod_options': ('README-MODOPTIONS.txt', ('steam', 'ea', 'cc'), ''),
 }
 
 # mods shipped as one <mod>-DO-NOT-DOWNLOAD.zip for every game: the loader, every game's DLL (the loader loads the one
