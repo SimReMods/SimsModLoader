@@ -328,7 +328,11 @@ static int s_nPage;
 static std::string s_Title = "Mod options";     // the popup's title: a single mod's own title (SIMSMOD_OPT_TITLE), else this
 static bool s_bHeaders = true;                  // rows of mod names (not with a single titled mod): options are indented
 
-static const int kRows = 7;                     // rows per page
+// Rows: every mod's options on one screen, one mod under another; the popup grows to the window's height and only
+// pages (Back / Next) when even that cannot hold them all
+static const int kRows = 16;                    // the most rows the popup has controls for
+static const int kMinRows = 7;                  // rows per page at the least (a very low window)
+static int s_nRowsPerPage = kMinRows;           // set from the window's height when the popup opens
 
 static void LoadOptions()
 {
@@ -383,7 +387,7 @@ static void LoadOptions()
     {
         bool bNewMod = s_bHeaders && (i == 0 || _stricmp(s_Opts[i].mod.c_str(), prevMod.c_str()) != 0);
         prevMod = s_Opts[i].mod;
-        if ((int)page.size() >= kRows - (bNewMod ? 1 : 0))
+        if ((int)page.size() >= s_nRowsPerPage - (bNewMod ? 1 : 0))
         {
             s_Pages.push_back(page);
             page.clear();
@@ -874,13 +878,21 @@ static void OpenPopup(cTSWin *pPanel)
     }
     if (!s_Popup.pWin && !BuildPopup(pParent))
         return;
+    // as many rows as fit in the window under the title, with the footer and 16 px above and below the popup
+    {
+        const Popup &P = s_Popup;
+        long nSpare = Win::H(pParent) - 2 * 16 - P.nTop - (12 + P.nPushH + 18);
+        int nFit = P.nRowH > 0 ? (int)(nSpare / P.nRowH) : kMinRows;
+        s_nRowsPerPage = nFit < kMinRows ? kMinRows : (nFit > kRows ? kRows : nFit);
+    }
     LoadOptions();
     int nRows = 0;
     for (const std::vector<Row> &page : s_Pages)
         if ((int)page.size() > nRows)
             nRows = (int)page.size();
     FitToRows(s_Opts.empty() ? 2 : nRows);
-    Log("popup opened: %d option(s) on %d page(s), %d row(s) high", (int)s_Opts.size(), (int)s_Pages.size(), nRows);
+    Log("popup opened: %d option(s) on %d page(s), %d row(s) high (up to %d fit)", (int)s_Opts.size(), (int)s_Pages.size(), nRows,
+        s_nRowsPerPage);
     cTSWin *w = s_Popup.pWin;
     long x = (Win::W(pParent) - Win::W(w)) / 2, y = (Win::H(pParent) - Win::H(w)) / 2;
     Win::Move(w, x < 0 ? 0 : x, y < 0 ? 0 : y);
