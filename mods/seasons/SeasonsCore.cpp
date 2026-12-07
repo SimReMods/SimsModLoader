@@ -614,15 +614,87 @@ static float g_fSnowfall;                       // the snow intensity right now 
 // beach, the snowy vacation lots and Magic Town get their own swatch (MakeSand / MakeSnow / ...) and never reach it. So
 // the flag must follow the lot being drawn, or the last seasonal lot's ground (grass, leaves, its snow amount) replaces
 // that swatch's colours through the hooks below: arriving from home, a Vacation snow lot showed bare grass.
+static int TerrainOverride(cSimulator *pSim);
 static bool SeasonalPaletteNow()
 {
     if (g_bSeasonalPalette)
     {
         cSimulator *pSim = Sim();
-        if (!pSim || !IsSeasonalHouse(pSim->m_Globals.CurrentHouse))
-            g_bSeasonalPalette = false;
+        if (!pSim || !IsSeasonalHouse(pSim->m_Globals.CurrentHouse) || TerrainOverride(pSim))
+            g_bSeasonalPalette = false;         // global 52 set: the lot keeps its fixed ground in every season
     }
     return g_bSeasonalPalette;
+}
+
+// ---- the lot's ground from global 52 (written by objects, saved with the lot) ----------------------------------------
+// 1..6 are the game's own swatches. 7..15 are dirt's swatch (its highlight colours, normal sun at night) with other
+// grass-end and bare-end colours and the blade size: dots = 1 pixel at every zoom (the snow / clouds set), otherwise
+// the 2-4 pixel blades of the normal ground.
+static const int kTerrainOverrideLast = 15;
+static int g_nAppliedTerrainOverride = -1;      // the value cTerrain::SetColor last built (-1: none yet)
+
+static int TerrainOverride(cSimulator *pSim)
+{
+    int n = pSim ? GlobalAt(pSim, kGlobalTerrainOverride) : 0;
+    return n >= 1 && n <= kTerrainOverrideLast ? n : 0;
+}
+
+struct GroundTemplate
+{
+    unsigned long nGrassLight, nGrassDark, nBareLight, nBareDark;   // 0xRRGGBB
+    bool bBladeDots;
+};
+static const GroundTemplate s_aGroundTemplates[] = {
+    { 0x9A9446, 0x4A4A12, 0xB88A55, 0x6B4A22, false },  //  7 savanna
+    { 0x6E7A3A, 0x283010, 0xB25E3A, 0x62301A, false },  //  8 red earth
+    { 0x3E6A30, 0x0A2808, 0x4E3A26, 0x24180C, false },  //  9 forest floor
+    { 0x5E7A48, 0x1A3010, 0x9A968C, 0x5A5650, true  },  // 10 gravel
+    { 0x3E8A3A, 0x0A3A10, 0xE8D9A8, 0xC8B888, false },  // 11 tropical
+    { 0x4F6A3A, 0x12280C, 0x4A4642, 0x26221E, true  },  // 12 volcanic
+    { 0xA8B8A0, 0x6A7A6A, 0x8E8070, 0x4E4438, true  },  // 13 frost
+    { 0x56683A, 0x1A2410, 0x5C4A30, 0x2E2416, false },  // 14 marsh
+    { 0x6E7A40, 0x283510, 0xD6B06E, 0x9A7F4F, false },  // 15 pavers (bare end the pavers, grass end the grass between)
+};
+static const int kGroundTemplateFirst = 7;
+static const int kSwatchShadeLo0 = 0x50;        // cGouraudSwatch: grass light / dark, bare light / dark (every build)
+
+bool Seasons_TerrainOverride(cTerrain *pTerrain)
+{
+    cSimulator *pSim = Sim();
+    int n = TerrainOverride(pSim);
+    g_nAppliedTerrainOverride = n;
+    if (!n || !pTerrain->m_pColorSwatch)
+        return false;
+    void *pSwatch = DynCast(pTerrain->m_pColorSwatch, A::TD_cTerrainRenderer, A::TD_cColorSwatch);
+    if (!pSwatch)
+        return false;
+    g_bSeasonalPalette = false;                 // a fixed ground: no seasonal colours over it
+    bool bDaytime = pSim->m_Globals.TimeOfDay == 0;
+    switch (n)
+    {
+    case 1: ThisCall<void>(A::cColorSwatch__MakeDirt, pSwatch, bDaytime); break;
+    case 2: ThisCall<void>(A::cColorSwatch__MakeSand, pSwatch, bDaytime); break;
+    case 3: ThisCall<void>(A::cColorSwatch__MakeSnow, pSwatch, bDaytime); break;
+    case 4: ThisCall<void>(A::cColorSwatch__MakeLeaves, pSwatch, bDaytime); break;
+    case 5: ThisCall<void>(A::cColorSwatch__MakeSoil, pSwatch, bDaytime); break;
+    case 6: ThisCall<void>(A::cColorSwatch__MakeClouds, pSwatch, bDaytime); break;
+    default:
+    {
+        // dirt sets everything but the four colours and the blade size; then the swatch is built again with those
+        const GroundTemplate &t = s_aGroundTemplates[n - kGroundTemplateFirst];
+        ThisCall<void>(A::cColorSwatch__MakeDirt, pSwatch, bDaytime);
+        unsigned long *pShade = (unsigned long *)((char *)pSwatch + kSwatchShadeLo0);
+        pShade[0] = t.nGrassLight;
+        pShade[1] = t.nGrassDark;
+        pShade[2] = t.nBareLight;
+        pShade[3] = t.nBareDark;
+        if (t.bBladeDots)
+            memcpy(&Global<char>(A::g_SwatchParamsActive), &Global<char>(A::g_SwatchParamsSnowClouds), 12);
+        ThisCall<void>(A::cColorSwatch__PreCompute, pSwatch);
+        break;
+    }
+    }
+    return true;
 }
 
 void Seasons_TerrainSetColorPrefix(cTerrain *pTerrain)
@@ -648,7 +720,11 @@ void Seasons_TerrainSetColorPrefix(cTerrain *pTerrain)
 }
 
 static const int kLeafRowCount = 10;            // rows 0..9 leaves, 10..31 grass
-static const float kLeafStrength = 0.6f;        // how far a fully covered corner goes towards its leaf row (1: all the way)
+// the "Autumn leaves" option (Seasons_SetLeafStyle): 0 dead grass, 1 orange (the earlier look: red / orange litter,
+// a full carpet under the trees and the grass tinted further towards dry)
+static int g_nLeafStyle = 0;
+// how far a fully covered corner goes towards its leaf row (1: all the way)
+static float LeafStrength() { return g_nLeafStyle ? 1.0f : 0.6f; }
 
 // the seasonal light / dark colour of colour row iColor, without frost (the ground's own colour)
 static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, unsigned long *pDark)
@@ -660,13 +736,18 @@ static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, un
     static const unsigned long kDryL = 0x9A7A44, kDryD = 0x4E3A14;       // autumn dead grass
     // leaf litter: the colour of dead grass, olive-brown -> straw (red only a little above green, so it reads as dry
     // ground, not orange; the last row leans to the grass ramp's brown so the rows blend continuously)
-    static const unsigned long kLeafL[3] = { 0x857446, 0x8E7C48, 0x96834C };
-    static const unsigned long kLeafD[3] = { 0x433A1C, 0x483E1C, 0x4C421E };
+    static const unsigned long kDeadGrassL[3] = { 0x857446, 0x8E7C48, 0x96834C };
+    static const unsigned long kDeadGrassD[3] = { 0x433A1C, 0x483E1C, 0x4C421E };
+    // orange: deep red -> orange -> ochre
+    static const unsigned long kOrangeL[3] = { 0x9A3418, 0xB45E22, 0xA88038 };
+    static const unsigned long kOrangeD[3] = { 0x4A1408, 0x5E2C0C, 0x584012 };
+    const unsigned long *kLeafL = g_nLeafStyle ? kOrangeL : kDeadGrassL;
+    const unsigned long *kLeafD = g_nLeafStyle ? kOrangeD : kDeadGrassD;
     int nLeafRows = kLeafRowCount * nColors / 32;
     unsigned long nL, nD;
     if (iColor < nLeafRows)
     {
-        float t = (float)iColor / (float)(nLeafRows - 1);           // 0 = red, 0.5 = orange, 1 = ochre
+        float t = (float)iColor / (float)(nLeafRows - 1);
         float s = t * 2.0f;
         int k = s >= 1.0f ? 1 : 0;
         float f = s - (float)k;
@@ -681,7 +762,7 @@ static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, un
     else
     {
         float t = (float)(iColor - nLeafRows) / (float)(nColors - 1 - nLeafRows);
-        float fTint = g_fAppliedLeaf * 0.5f;
+        float fTint = g_fAppliedLeaf * (g_nLeafStyle ? 0.8f : 0.5f);
         nL = LerpRGB(LerpRGB(kBrownL, kDryL, fTint), LerpRGB(kGreenL, kOliveL, fTint), t);
         nD = LerpRGB(LerpRGB(kBrownD, kDryD, fTint), LerpRGB(kGreenD, kOliveD, fTint), t);
     }
@@ -742,8 +823,8 @@ int Seasons_AdjustColorIndex(signed char nTileX, signed char nTileY, int nIndex,
     if (f > 1.0f)
         f = 1.0f;
     // a light scatter, not a carpet: the corner moves at most part of the way from its grass row to the leaf row
-    f *= kLeafStrength;
-    // which leaf colour: a per-corner hash (olive-brown .. straw); corners share it across tiles, so it stays seamless
+    f *= LeafStrength();
+    // which leaf colour: a per-corner hash (along the leaf rows); corners share it across tiles, so it stays seamless
     unsigned int nKey = (unsigned int)((unsigned char)nTileX * 64 + (unsigned char)nTileY);
     if (nRot)
     {
@@ -880,6 +961,18 @@ static void RefreshTerrain()
         g_nLastTerrainRefresh = GetTickCount();
     }
 }
+
+void Seasons_SetLeafStyle(int nStyle)
+{
+    nStyle = nStyle ? 1 : 0;
+    if (nStyle == g_nLeafStyle)
+        return;
+    g_nLeafStyle = nStyle;
+    if (SeasonalPaletteNow())
+        RefreshTerrain();
+}
+
+int Seasons_LeafStyle() { return g_nLeafStyle; }
 
 static float Approach(float v, float target, float step)
 {
@@ -1925,6 +2018,10 @@ void Seasons_PaintOverlay(int nLeft, int nTop, int nRight, int nBottom)
 #endif
     if (!pSim || nRight <= nLeft || nBottom <= nTop)
         return;
+
+    // ---- an object set the lot's ground (global 52): build it now, not at the next lot load ----
+    if (g_nAppliedTerrainOverride >= 0 && TerrainOverride(pSim) != g_nAppliedTerrainOverride)
+        RefreshTerrain();
 
     // ---- trees moved (autumn): rebuild the leaf map ----
     static int s_nFrame;

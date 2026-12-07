@@ -313,6 +313,8 @@ struct SeasonsLangText
     // the calendar box's line while the Seasons / the holidays option is off
     const char *pOptSeasons, *pOptSeasonsHelp, *pOptHolidays, *pOptHolidaysHelp, *pOptVolume, *pOptVolumeHelp;
     const char *pOptTitle, *pSeasonsOff, *pHolidaysOff;
+    // the Mods option "Autumn leaves" (label, help, its two choices); a row without them reads English
+    const char *pOptLeaves, *pOptLeavesHelp, *pLeavesDeadGrass, *pLeavesOrange;
 };
 
 static const SeasonsLangText s_aSeasonsText[] = {
@@ -353,7 +355,11 @@ static const SeasonsLangText s_aSeasonsText[] = {
       "Rain, snow and thunder sounds: 0 (silent) to 10 (full)",
       "Seasons Options",
       "Seasons are switched off in the options: it's always summer.",
-      "Weekend holidays are switched off in the options: school and work every day."
+      "Weekend holidays are switched off in the options: school and work every day.",
+      "Autumn leaves",
+      "The colour of the fallen leaves on the ground in autumn. New: the colour of dry grass. Old: orange, as in earlier versions",
+      "New",
+      "Old"
     },
     { 2, // en, cp1252
       { "Summer", "Autumn", "Winter", "Spring" },
@@ -1030,12 +1036,17 @@ static const SeasonsLangText &SeasonsText()
 }
 
 // the Mods options' label / help in the game language (0 weather, 1 its help, 2 days per season, 3 its help, 4 seasons,
-// 5 its help, 6 weekend holidays, 7 its help, 8 weather volume, 9 its help, 10 the popup title)
+// 5 its help, 6 weekend holidays, 7 its help, 8 weather volume, 9 its help, 10 the popup title, 11 autumn leaves, 12 its
+// help, 13 / 14 its choices new (dry grass) / old (orange))
 const char *Seasons_OptionText(int n)
 {
-    const SeasonsLangText &t = SeasonsText();
+    const SeasonsLangText &t = SeasonsText(), &en = s_aSeasonsText[0];
     switch (n)
     {
+    case 11: return t.pOptLeaves ? t.pOptLeaves : en.pOptLeaves;
+    case 12: return t.pOptLeavesHelp ? t.pOptLeavesHelp : en.pOptLeavesHelp;
+    case 13: return t.pLeavesDeadGrass ? t.pLeavesDeadGrass : en.pLeavesDeadGrass;
+    case 14: return t.pLeavesOrange ? t.pLeavesOrange : en.pLeavesOrange;
     case 0: return t.pOptWeather;
     case 1: return t.pOptWeatherHelp;
     case 2: return t.pOptLength;

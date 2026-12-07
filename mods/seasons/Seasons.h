@@ -40,7 +40,11 @@ enum eWeather { kWeatherClear = 0, kWeatherRain = 1, kWeatherSnow = 2, kWeatherS
 //     bit 3 (8) holidays off: no weekend days off, no holiday notices
 //     A new on / off option is a new bit here, not a new global. Trees test isFlagSet(SeasonsOptions, 1 / 3 / 4).
 //     (The weather_volume option only scales the mod's weather sounds: no global.)
-//   52..63 are free (the mod does not touch them).
+//   52 (kGlobalTerrainOverride) is written by objects, never by the mod: the lot's ground (Seasons_TerrainOverride).
+//     Saved with the lot. 0 = the game's choice by house number (and the seasonal ground); 1 dirt, 2 sand, 3 snow,
+//     4 leaves, 5 soil, 6 clouds (the game's own swatches); 7 savanna, 8 red earth, 9 forest floor, 10 gravel,
+//     11 tropical, 12 volcanic, 13 frost, 14 marsh, 15 pavers (added grounds); any other value counts as 0.
+//   53..63 are free (the mod does not touch them).
 // The mod writes 48..51 on every update (Seasons_PaintOverlay), whatever the lot.
 enum eSeasonsGlobal
 {
@@ -50,6 +54,7 @@ enum eSeasonsGlobal
     kGlobalSeasonsFirst = 38, kGlobalSeasonsLast = 47,  // trees may write 38..47
     kGlobalRainwear = 48, kGlobalRainwearArt = 49,      // mod-written, read-only
     kGlobalSeasonLength = 50, kGlobalSeasonsOptions = 51,   // mod-written, read-only (the mod's options)
+    kGlobalTerrainOverride = 52,                        // object-written: the lot's ground (see above)
 };
 static const int kSeasonsHeartbeatMinutes = 10;
 static const float kWinterwearOnCover = 0.25f;
@@ -92,6 +97,9 @@ const char *Seasons_OptionText(int n);
 
 // ground
 void Seasons_TerrainSetColorPrefix(cTerrain *pTerrain);
+// cTerrain::SetColor, before the original: global 52 picks the lot's ground. True when it built the swatch (the original
+// must not run), false for 0 (the original runs as before).
+bool Seasons_TerrainOverride(cTerrain *pTerrain);
 bool Seasons_GetPaletteRow(int iColor, int nColors, unsigned long *pLight, unsigned long *pDark);
 int Seasons_AdjustColorIndex(signed char nTileX, signed char nTileY, int nIndex, int nColors);
 void Seasons_TerrainCornerColors(const float *pPos, const unsigned char *pLightIdx, const unsigned char *pRowIdx,
@@ -155,3 +163,6 @@ void Seasons_SetMoreOptions(bool bSeasons, bool bHolidays, int nWeatherVolume);
 bool Seasons_SeasonsEnabled();
 bool Seasons_HolidaysEnabled();
 int Seasons_WeatherVolume();
+// the "Autumn leaves" option: 0 the colour of dead grass, 1 orange (red / orange, the earlier look); repaints the ground
+void Seasons_SetLeafStyle(int nStyle);
+int Seasons_LeafStyle();

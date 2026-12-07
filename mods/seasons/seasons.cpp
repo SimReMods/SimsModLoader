@@ -89,6 +89,8 @@ static void __fastcall W_SimulatorInit(cSimulator *s, void *, ObjectModule *pMod
 ORIG(SetColor, void(__thiscall *)(cTerrain *));
 static void __fastcall W_SetColor(cTerrain *t, void *)
 {
+    if (Seasons_TerrainOverride(t))
+        return;                                         // global 52: the lot's own ground
     Seasons_TerrainSetColorPrefix(t);
     o_SetColor(t);
 }
@@ -600,6 +602,8 @@ static void OnSeasonsOption(const char *pszMod, const char *pszKey, int nValue, 
         Seasons_SetMoreOptions(Seasons_SeasonsEnabled(), nValue != 0, Seasons_WeatherVolume());
     else if (!_stricmp(pszKey, "weather_volume"))
         Seasons_SetMoreOptions(Seasons_SeasonsEnabled(), Seasons_HolidaysEnabled(), nValue);
+    else if (!_stricmp(pszKey, "autumn_leaves"))
+        Seasons_SetLeafStyle(nValue);
     Seasons_Log("option %s.%s changed to %d: seasons %s, %d days per season, weather %s, holidays %s, weather volume %d",
                 pszMod, pszKey, nValue, Seasons_SeasonsEnabled() ? "on" : "off", Seasons_SeasonLength(),
                 Seasons_WeatherEnabled() ? "on" : "off", Seasons_HolidaysEnabled() ? "on" : "off", Seasons_WeatherVolume());
@@ -608,7 +612,8 @@ static void OnSeasonsOption(const char *pszMod, const char *pszKey, int nValue, 
 // also seasons (off: always summer, no weather, bare ground; global SeasonsOptions), holidays (off: no weekend
 // days off; global SeasonsOptions), weather_volume 0..10 (the weather sounds; 0 = none), and the popup's title in the game
 // language ("Seasons Options": an entry of type SIMSMOD_OPT_TITLE, key "title", that the mod_options popup shows as its
-// title instead of a row). Order in the popup = registration order: seasons, weather, days per season, holidays, volume.
+// title instead of a row), autumn_leaves (0 new: dry grass, 1 old: orange; the leaf litter's colour). Order in the popup =
+// registration order: seasons, weather, days per season, holidays, volume, autumn leaves.
 // The options' descriptions, labels and help in the game language (Seasons_OptionText; English before the settings
 // exist). Registering again only updates the texts: the loader keeps the value and calls no callback.
 static int s_nOptionsLang = -1;                 // the language the options were last described in
@@ -670,8 +675,28 @@ static int RegisterSeasonsOptions(const SimsLoaderApi *api, int *pnWeather)
     vol.max = kWeatherVolumeMax;
     vol.step = 1;
     int nVolume = api->RegisterOption(&vol, OnSeasonsOption, 0);
+    // the choices' names: Seasons_OptionText points into a static table, so the array stays valid (the loader copies it)
+    static const char *s_apLeaves[2];
+    s_apLeaves[0] = Seasons_OptionText(13);     // "New" (dry grass)
+    s_apLeaves[1] = Seasons_OptionText(14);     // "Old" (orange)
+    SimsModOption leaves = {};
+    leaves.mod = "seasons";
+    leaves.key = "autumn_leaves";
+    leaves.label = Seasons_OptionText(11);      // "Autumn leaves"
+    leaves.help = Seasons_OptionText(12);
+    leaves.type = SIMSMOD_OPT_CHOICE;
+    leaves.def = 0;
+    leaves.min = 0;
+    leaves.max = 1;
+    leaves.step = 1;
+    leaves.choices = s_apLeaves;
+    leaves.nChoices = 2;
+    int nLeaves = api->RegisterOption(&leaves, OnSeasonsOption, 0);
     if (pnWeather)                              // the first registration (not a re-description): the values in effect
+    {
         Seasons_SetMoreOptions(nSeasons != 0, nHolidays != 0, nVolume);
+        Seasons_SetLeafStyle(nLeaves);
+    }
     return nLen;
 }
 

@@ -13,6 +13,12 @@ GA_FN(cSimulator__Init,                             0x46cfd5)
 GA_FN(cTerrain__SetColor,                           0x4c482f)
 GA_FN(cColorSwatch__PreCompute,                     0x49ca4a)    // virtual (cColorSwatch vtable slot 3)
 GA_FN(cColorSwatch__ComputeMeshPointColorIndex,     0x49ceba)
+GA_FN(cColorSwatch__MakeClouds,                      0x49e49a)
+GA_FN(cColorSwatch__MakeDirt,                        0x49e331)
+GA_FN(cColorSwatch__MakeLeaves,                      0x49e56a)
+GA_FN(cColorSwatch__MakeSand,                        0x49e3a0)
+GA_FN(cColorSwatch__MakeSnow,                        0x49e421)
+GA_FN(cColorSwatch__MakeSoil,                        0x49e4ff)
 GA_FN(cDDDSimsView__TSPaint,                        0x4d0e7d)    // virtual
 // the seasons globals, snow locations
 GA_FN(cXObject__InterpValue,                        0x453181)
@@ -173,6 +179,8 @@ GA_VSLOT(Slot_Place,         cXPerson__vftable, 22, cXObject__Place)
 GA_VSLOT(Slot_ForceLocation, cXPerson__vftable, 29, cXPerson__ForceLocation)
 
 // ---- globals ----
+GA_DATA(g_SwatchParamsActive,                       0x6c6280)
+GA_DATA(g_SwatchParamsSnowClouds,                   0x6c628c)    // MakeSnow / MakeClouds: 1-pixel blade dots
 GA_DATA(g_pAppSettings,                             0x6e486c)
 GA_DATA(g_pSimsApp,                                 0x6f2a08)
 GA_DATA(g_pLot,                                     0x6e54d8)
