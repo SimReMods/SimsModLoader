@@ -417,8 +417,10 @@ static void Check()
         return;
     }
     // the track: an installed pre-release also hears about newer pre-releases, a release only about releases
+    // TEMPORARY: the pre-release track is off, every install looks at /releases/latest only. Set to true to restore.
+    static const bool kPreReleaseTrack = false;
     bool bPre = false;
-    for (const char *q = installed; *q && !bPre; ++q)
+    for (const char *q = installed; kPreReleaseTrack && *q && !bPre; ++q)
         bPre = !_strnicmp(q, "prerelease", 10);
     const char *pszPath = bPre ? kListPath : kLatestPath;
     static char json[512 * 1024];                                   // each release lists its assets too: ~8 KB each today
