@@ -875,6 +875,8 @@ static float Approach(float v, float target, float step)
     return v - step < target ? target : v - step;
 }
 
+static void Seasons_ForgetDoorOutfits();
+
 // advances the leaf / snow amounts by the sim time since the last frame and redraws the ground when they moved
 static void UpdateGroundState()
 {
@@ -899,6 +901,8 @@ static void UpdateGroundState()
             g_bWinterwear = false;
         }
         pSim->SetGlobal(kGlobalSeasonsLotLoaded, 1);   // the controller looks for the arriving Sims' season
+        if (nHouse != g_nStateHouse)
+            Seasons_ForgetDoorOutfits();               // per object id: stale on another lot
         g_nStateHouse = nHouse;
         g_nLastSimMinute = nNow;
         if (fabsf(g_fLeaf - g_fAppliedLeaf) > 0.001f || fabsf(g_fSnow - g_fAppliedSnow) > 0.001f)
@@ -2605,6 +2609,12 @@ static const short kOutfitEveryday = 0, kOutfitWinter = 17;
 static std::map<short, short> *g_pOutfitBeforeWinter;   // object id -> outfit before winterwear or the raincoat
 static std::map<short, short> *g_pDoorOutfit;           // object id -> outfit to change into once through the door
 
+static void Seasons_ForgetDoorOutfits()
+{
+    if (g_pOutfitBeforeWinter) g_pOutfitBeforeWinter->clear();
+    if (g_pDoorOutfit) g_pDoorOutfit->clear();
+}
+
 static bool Seasons_IsOutsideRoom(short nRoom)
 {
     if ((unsigned short)nRoom == 0xFFFB)
@@ -2629,6 +2639,12 @@ void Seasons_PersonRoomChanged(cXObject *pObj, short nOldRoom, short nNewRoom)
     bool bVacation = (Settings()->m_nExpansionMask & kEP_Vacation) != 0;   // winterwear is Vacation's outfit
     cXPerson *pPerson = AsPerson(pObj);
     if (!pPerson)
+        return;
+    // only on lots whose ground follows the seasons: on the vacation islands, beach lots and Magic Town Maxis picks the
+    // outfit itself (Vacation's snow lots 40..42 keep everyone in winterwear indoors and out); the door took it off in
+    // the lodge and, with no seasonal snow there (g_bWinterwear false), never put it back on
+    cSimulator *pSim = Sim();
+    if (!pSim || !IsSeasonalHouse(pSim->m_Globals.CurrentHouse))
         return;
     short *pData = pPerson->m_PersonData;
     if (pData[kPersonDataGender] >= 2 || (pData[kPersonDataIsGhost] & 1) || pData[kPersonDataPersonType] > 1)
