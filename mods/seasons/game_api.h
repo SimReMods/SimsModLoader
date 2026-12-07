@@ -14,6 +14,7 @@
 // the exe's own string functions), and the objects the game deletes are allocated with the exe's operator new.
 #pragma once
 #include <stddef.h>
+#include "simsmod.h"                            // Va, Global, Call, ThisCall
 #include <string.h>
 #include <string>
 #include <vector>
@@ -78,17 +79,12 @@ namespace ga
         };
     }
 
-    extern unsigned g_exeBase;                          // actual base of Sims.exe (ASLR), set by SimsMod_Init
-    inline void *Va(unsigned va) { return (void *)(va - 0x400000u + g_exeBase); }
-    template <class T> inline T &Global(unsigned va) { return *(T *)Va(va); }
-
-    // thunks: cdecl / thiscall / virtual call by slot. Reference parameters are passed as pointers (same ABI). A class
-    // returned by value goes through a hidden pointer (CallRet / ThisCallRet: the caller's slot, as MSVC passes it).
-    template <class R, class... T> inline R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
-    template <class R, class... T> inline R ThisCall(unsigned va, const void *self, T... a)
-    {
-        return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
-    }
+    // Va, Global, Call, ThisCall: simsmod.h. A class returned by value goes through a hidden pointer (CallRet /
+    // ThisCallRet: the caller's slot, as MSVC passes it); VCall: a virtual call by slot.
+    using simsmod::Va;
+    using simsmod::Global;
+    using simsmod::Call;
+    using simsmod::ThisCall;
     template <class R, class... T> inline void CallRet(R *pRet, unsigned va, T... a)
     {
         ((R *(__cdecl *)(R *, T...))Va(va))(pRet, a...);

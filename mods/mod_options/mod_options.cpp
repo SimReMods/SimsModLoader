@@ -64,7 +64,6 @@ extern "C" __declspec(dllexport) const unsigned SimsMod_Games =
     GAME_CC ? SIMSMOD_GAME_COMPLETE : GAME_EA ? SIMSMOD_GAME_LEGACY_EA : SIMSMOD_GAME_LEGACY;
 
 static const SimsLoaderApi *s_api;
-static unsigned s_exeBase;
 
 static void Log(const char *fmt, ...)
 {
@@ -79,13 +78,10 @@ static void Log(const char *fmt, ...)
 
 // ---- calling into the exe ------------------------------------------------------------------------------------------
 
-static void *Va(unsigned va) { return (void *)(va - 0x400000u + s_exeBase); }
-template <class T> static T &Global(unsigned va) { return *(T *)Va(va); }
-template <class R, class... T> static R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
-template <class R, class... T> static R ThisCall(unsigned va, const void *self, T... a)
-{
-    return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
-}
+using simsmod::Va;
+using simsmod::Global;
+using simsmod::Call;
+using simsmod::ThisCall;
 template <class R, class... T> static R VCall(const void *self, int slot, T... a)
 {
     return ((R(__thiscall *)(const void *, T...))(*(void ***)self)[slot])(self, a...);
@@ -985,7 +981,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
     if (api->version != SIMSMOD_API_VERSION)
         return 1;
     s_api = api;
-    s_exeBase = api->exeBase;
+    simsmod::SetExeBase(api);
     if (!SimsMod_HasOptions(api))
     {
         Log("this loader has no mod options (update winmm.dll): the mod is off");

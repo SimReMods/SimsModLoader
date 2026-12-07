@@ -85,6 +85,25 @@ inline unsigned SimsMod_GetGame(const SimsLoaderApi *api)
     return api->size > offsetof(SimsLoaderApi, gameBuild) ? api->gameBuild : SIMSMOD_GAME_LEGACY;
 }
 
+#ifdef __cplusplus
+// ---- calling into Sims.exe ----
+// Addresses are the exe's link-time VAs (base 0x400000), as the mods' game_addr.h lists them. A mod calls
+// simsmod::SetExeBase(api) first thing in SimsMod_Init; the helpers are relative to the actual base from then on.
+namespace simsmod
+{
+    inline unsigned g_exeBase;                          // the actual base of Sims.exe (ASLR); one per mod DLL
+    inline void SetExeBase(const SimsLoaderApi *api) { g_exeBase = api->exeBase; }
+    inline void *Va(unsigned va) { return (void *)(va - 0x400000u + g_exeBase); }
+    template <class T> inline T &Global(unsigned va) { return *(T *)Va(va); }
+    // a game function by address: cdecl / thiscall. Reference parameters are passed as pointers (same ABI).
+    template <class R, class... T> inline R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
+    template <class R, class... T> inline R ThisCall(unsigned va, const void *self, T... a)
+    {
+        return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
+    }
+}
+#endif
+
 // A mod exports this. Return 0 on success; anything else is logged and the mod is left loaded but inactive.
 typedef int (__cdecl *PFN_SimsMod_Init)(const SimsLoaderApi *api);
 

@@ -31,7 +31,6 @@
 extern "C" __declspec(dllexport) const unsigned SimsMod_Games =
     GAME_CC ? SIMSMOD_GAME_COMPLETE : GAME_EA ? SIMSMOD_GAME_LEGACY_EA : SIMSMOD_GAME_LEGACY;
 
-unsigned ga::g_exeBase;
 static const SimsLoaderApi *s_api;
 
 void Seasons_Log(const char *fmt, ...)
@@ -741,7 +740,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
     if (api->version != SIMSMOD_API_VERSION)
         return 1;
     s_api = api;
-    ga::g_exeBase = api->exeBase;
+    simsmod::SetExeBase(api);
     s_vaGrsState2Next = Va(A::GRS_State2Next);
     s_vaGrsYield = Va(A::GRS_Yield);
     Seasons_CharmsInit();

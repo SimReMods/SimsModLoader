@@ -56,13 +56,9 @@ namespace A
 #undef GA_FN
     };
 }
-static unsigned g_exeBase;
-static void *Va(unsigned va) { return (void *)(va - 0x400000u + g_exeBase); }
-template <class R, class... T> static R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
-template <class R, class... T> static R ThisCall(unsigned va, const void *self, T... a)
-{
-    return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
-}
+using simsmod::Va;
+using simsmod::Call;
+using simsmod::ThisCall;
 
 static const SimsLoaderApi *s_api;
 
@@ -589,7 +585,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
     if (api->version != SIMSMOD_API_VERSION)
         return 1;
     s_api = api;
-    g_exeBase = api->exeBase;
+    simsmod::SetExeBase(api);
     // every site must match its signature, or nothing is patched
     for (const Hook &h : s_Hooks)
     {

@@ -2,6 +2,7 @@
 // GAME_CC=1 builds for the Complete Collection (2003, VC6 + SGI STL); otherwise the Legacy Collection.
 #pragma once
 #include <stddef.h>
+#include "simsmod.h"                            // Va, Global, Call, ThisCall
 
 #ifndef GAME_CC
 #define GAME_CC 0
@@ -52,15 +53,11 @@ namespace ga
         };
     }
 
-    extern unsigned g_exeBase;
-    inline void *Va(unsigned va) { return (void *)(va - 0x400000u + g_exeBase); }
-    template <class T> inline T &Global(unsigned va) { return *(T *)Va(va); }
-
-    template <class R, class... T> inline R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
-    template <class R, class... T> inline R ThisCall(unsigned va, const void *self, T... a)
-    {
-        return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
-    }
+    // Va, Global, Call, ThisCall: simsmod.h
+    using simsmod::Va;
+    using simsmod::Global;
+    using simsmod::Call;
+    using simsmod::ThisCall;
     template <class R, class... T> inline R VCall(const void *self, int slot, T... a)
     {
         return ((R(__thiscall *)(const void *, T...))(*(void ***)self)[slot])(self, a...);

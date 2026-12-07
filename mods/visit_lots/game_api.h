@@ -3,6 +3,7 @@
 // in game_addr.h.
 #pragma once
 #include <stddef.h>
+#include "simsmod.h"                            // Va, Global, Call, ThisCall
 
 // GAME_CC=1 builds for the Complete Collection (2003, VC6 + SGI STL): game_addr_cc.h, and GA_O(legacy, cc) picks the
 // 2003 offset of a field where the class layout differs (VC6 string 12 bytes, SGI map, members only Legacy has).
@@ -64,16 +65,11 @@ namespace ga
         };
     }
 
-    extern unsigned g_exeBase;                          // actual base of Sims.exe (ASLR), set by SimsMod_Init
-    inline void *Va(unsigned va) { return (void *)(va - 0x400000u + g_exeBase); }
-    template <class T> inline T &Global(unsigned va) { return *(T *)Va(va); }
-
-    // thunks: cdecl / thiscall / virtual call by slot. Reference parameters are passed as pointers (same ABI).
-    template <class R, class... T> inline R Call(unsigned va, T... a) { return ((R(__cdecl *)(T...))Va(va))(a...); }
-    template <class R, class... T> inline R ThisCall(unsigned va, const void *self, T... a)
-    {
-        return ((R(__thiscall *)(const void *, T...))Va(va))(self, a...);
-    }
+    // Va, Global, Call, ThisCall: simsmod.h; VCall: a virtual call by slot
+    using simsmod::Va;
+    using simsmod::Global;
+    using simsmod::Call;
+    using simsmod::ThisCall;
     template <class R, class... T> inline R VCall(const void *self, int slot, T... a)
     {
         return ((R(__thiscall *)(const void *, T...))(*(void ***)self)[slot])(self, a...);

@@ -46,8 +46,7 @@ extern "C" __declspec(dllexport) const unsigned SimsMod_Games =
     GAME_CC ? SIMSMOD_GAME_COMPLETE : GAME_EA ? SIMSMOD_GAME_LEGACY_EA : SIMSMOD_GAME_LEGACY;
 
 static const SimsLoaderApi *s_api;
-static uintptr_t s_nBase;
-static void *Va(unsigned va) { return (void *)(va - 0x400000 + s_nBase); }
+using simsmod::Va;
 
 // the game's classes, only the fields the mod uses: GA_F(off, type, name) puts `name` at byte offset `off` (a struct of
 // `off` padding bytes, then the field); the structs share one anonymous union, so each field sits at its own offset
@@ -144,7 +143,7 @@ extern "C" __declspec(dllexport) int __cdecl SimsMod_Init(const SimsLoaderApi *a
     if (api->version != SIMSMOD_API_VERSION)
         return 1;
     s_api = api;
-    s_nBase = (uintptr_t)GetModuleHandleA(0);
+    simsmod::SetExeBase(api);
     // every function the mod calls or wraps must be the one it expects
     for (const GenSig &s : g_GenSigs)
     {
