@@ -39,6 +39,11 @@ struct ZBufferLookup
     // The depth of the ground plane of view tile `tile` at view row nY: floors, paths, patios and water are drawn at it
     // (the zoom's row table, offset by the tile's terrain depth at the tile's top row, as the floor blitter does); the
     // terrain fill draws the whole tile at its top-row depth + 80, behind it. INT_MIN when the row is outside the table.
+    // The row table is indexed by the row the tile would have at altitude 0: the terrain's altitude lifts the tile on
+    // screen by alt << (zoom + 1) rows (HouseViewer::ComputePixelTopOfTile_alt) and is added to the depth separately
+    // (GetTerrainZ's altitude step). So the view row goes back down by the tile's altitude (corner 1, as GetTerrainZ)
+    // before the table is read; without it, any lot above altitude 0 read the table tiles too far back and every point
+    // of its ground looked covered.
     int GroundPlaneZ(const CTilePt &tile, int nScale, int nY)
     {
         int nSlot = 3 - nScale;
@@ -47,8 +52,12 @@ struct ZBufferLookup
         int nRowsBelow = *(const int *)((const char *)this + 0x28);
         CTilePt top = tile;
         top.nLevel = 1;
+        unsigned char aAlt[4] = {};                             // PackedAlt: the four corner altitudes
+        unsigned nTileArg = (unsigned char)top.nX | ((unsigned char)top.nY << 8) | ((unsigned char)top.nLevel << 16);
+        ThisCallRet(&aAlt, A::cRotatableWorld__GetPackedAlt, Global<void *>(A::g_pLot), nTileArg);
         int nScroll = Global<int>(A::g_nScrollOffsetY);
-        int nTop = Call<int>(A::GViewer_GetPixelTopOfTile, &top) - nScroll, nRow = nY - nScroll;
+        int nTop = Call<int>(A::GViewer_GetPixelTopOfTile, &top) - nScroll;
+        int nRow = nY - nScroll + (aAlt[1] << (nScale + 1));
         if (!pRows || nTop < -nRowsAbove || nRow < -nRowsAbove || nTop >= nRowsBelow || nRow >= nRowsBelow)
             return INT_MIN;
         return pRows[nRow] + GetTerrainZ(tile, nScale, false) - pRows[nTop];
