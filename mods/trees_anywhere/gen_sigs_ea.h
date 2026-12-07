@@ -1,0 +1,9 @@
+// generated from game_addr_ea.h and the EA app Sims.exe (relocated dwords converted back to base 0x400000): one
+// 16-byte signature per function (relocmask: bytes that are relocated dwords).
+// cXObject__TestAndPlace: 13 bytes, the relocated dword at +13 does not fit in 16
+#pragma once
+struct GenSig { unsigned va; OrigSig sig; };
+static const GenSig g_GenSigs[] = {
+    { 0x53d930, { 0x13d930, 13, { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x58, 0x53, 0x8b, 0x5d, 0x08, 0x56, 0x8b, 0x35 }, 0x0000 } },   // cXObject__TestAndPlace
+    { 0x596510, { 0x196510, 16, { 0x56, 0x8b, 0xf1, 0x8b, 0x86, 0x8c, 0x00, 0x00, 0x00, 0x85, 0xc0, 0x75, 0x12, 0x8b, 0x8e, 0x80 }, 0x0000 } },   // ObjSelector__GetMasterSelector
+};

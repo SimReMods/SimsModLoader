@@ -37,6 +37,7 @@ PACKAGES = {
     'eyedropper': ('README-EYEDROPPER.txt', ('steam', 'ea', 'cc'), ''),
     'all_cheats': ('README-ALLCHEATS.txt', ('steam', 'ea', 'cc'), ''),
     'catalog_badges': ('README-CATALOGBADGES.txt', ('steam', 'ea', 'cc'), ''),
+    'trees_anywhere': ('README-TREESANYWHERE.txt', ('steam', 'ea', 'cc'), ''),
     'mod_options': ('README-MODOPTIONS.txt', ('steam', 'ea', 'cc'), ''),
 }
 
@@ -112,7 +113,7 @@ def write_zip(out, files, readme_name, readme):
 LOADER_98XP = ('modloader_98_xp.zip', 'README-98XP.txt',
                {'gimex_loader.dll': os.path.join(ROOT, 'modloader', 'build', '98', 'gimex.dll')})
 # Complete Collection builds that run on Windows 98 / XP (built with rt98): their README gets {WIN98XP}
-MODS_98XP = ('visit_lots', 'eyedropper', 'seasons', 'catalog_badges', 'mod_options')
+MODS_98XP = ('visit_lots', 'eyedropper', 'seasons', 'catalog_badges', 'mod_options', 'trees_anywhere')
 WIN98XP_NOTE = ('Windows 98 / XP: winmm.dll needs Windows 7 or newer. Install this zip, then follow the README of\n'
                 'modloader_98_xp.zip (the loader for older Windows).\n')
 
