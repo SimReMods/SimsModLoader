@@ -29,6 +29,7 @@ namespace
         int nChoices;
         SimsModOption desc;                     // points into the strings above
         int value;
+        bool bSaveName;                         // SIMSMOD_OPT_SAVE_NAME: the ini keeps the choice's name
         void (*onChange)(const char *, const char *, int, void *);
         void *ctx;
     };
@@ -96,11 +97,24 @@ namespace
         return 0;
     }
 
+    // a SIMSMOD_OPT_SAVE_NAME option's saved value: the index of the saved name (case ignored), else kMissing (no value,
+    // or a name that is no longer a choice)
+    int SavedChoice(const Option &o, int kMissing)
+    {
+        char sz[256];
+        GetPrivateProfileStringA(o.mod, o.key, "", sz, sizeof sz, s_szIni);
+        for (int i = 0; sz[0] && i < o.nChoices; i++)
+            if (!_stricmp(o.choices[i], sz))
+                return i;
+        return kMissing;
+    }
+
     void Save(const Option &o)
     {
         char sz[16];
         _snprintf_s(sz, sizeof sz, _TRUNCATE, "%d", o.value);
-        if (!WritePrivateProfileStringA(o.mod, o.key, sz, s_szIni))
+        const char *pszValue = o.bSaveName && o.value >= 0 && o.value < o.nChoices ? o.choices[o.value] : sz;
+        if (!WritePrivateProfileStringA(o.mod, o.key, pszValue, s_szIni))
             Log("options: could not write %s (error %lu)", s_szIni, GetLastError());
     }
 
@@ -134,13 +148,16 @@ namespace
         p->key = Dup(pOpt->key);
         p->label = Dup(pOpt->label ? pOpt->label : pOpt->key);
         p->help = Dup(pOpt->help ? pOpt->help : "");
-        if (pOpt->type == SIMSMOD_OPT_CHOICE && pOpt->choices && pOpt->nChoices > 0)
+        p->bSaveName = pOpt->type == (SIMSMOD_OPT_CHOICE | SIMSMOD_OPT_SAVE_NAME);
+        int type = p->bSaveName ? SIMSMOD_OPT_CHOICE : pOpt->type;      // the popup sees a plain choice
+        if (type == SIMSMOD_OPT_CHOICE && pOpt->choices && pOpt->nChoices > 0)
         {
             p->choices = (char **)calloc(pOpt->nChoices, sizeof(char *));
             for (int i = 0; p->choices && i < pOpt->nChoices; i++)
                 p->choices[p->nChoices++] = Dup(pOpt->choices[i] ? pOpt->choices[i] : "");
         }
         p->desc = *pOpt;
+        p->desc.type = type;
         if (p->desc.type == SIMSMOD_OPT_INT && p->desc.step <= 0)
             p->desc.step = 1;
         Rebuild(*p);
@@ -150,7 +167,7 @@ namespace
         {
             // the saved value, else the default (a missing key reads as the default)
             const int kMissing = (int)0x80000001;
-            int v = (int)GetPrivateProfileIntA(p->mod, p->key, kMissing, s_szIni);
+            int v = p->bSaveName ? SavedChoice(*p, kMissing) : (int)GetPrivateProfileIntA(p->mod, p->key, kMissing, s_szIni);
             p->value = Clamp(p->desc, v == kMissing ? p->desc.def : v);
         }
         else
@@ -228,4 +245,5 @@ void Options_Init(const char *pszExeDir, SimsLoaderApi *pApi)
     pApi->SetOption = Api_SetOption;
     pApi->OptionCount = Api_OptionCount;
     pApi->OptionAt = Api_OptionAt;
+    pApi->optionFeatures = SIMSMOD_OPTF_SAVE_NAME;
 }

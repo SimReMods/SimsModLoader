@@ -104,6 +104,10 @@ jobs:
         shell: cmd
         run: mods\trees_anywhere\build.bat
 
+      - name: Build random_loadscreen
+        shell: cmd
+        run: mods\random_loadscreen\build.bat
+
       - name: Package
         shell: pwsh
         run: |

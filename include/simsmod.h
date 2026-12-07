@@ -49,6 +49,9 @@ struct SimsLoaderApi
     // every registered option, in registration order (for the options popup); 0 past the end
     int (*OptionCount)();
     const struct SimsModOption *(*OptionAt)(int index, int *pValue);
+
+    // newer loaders only (check SimsMod_CanSaveChoiceName): SIMSMOD_OPTF_* bits, what RegisterOption understands
+    unsigned int optionFeatures;
 };
 
 // an option of a mod (RegisterOption)
@@ -56,6 +59,13 @@ struct SimsLoaderApi
 #define SIMSMOD_OPT_INT     1   // a number from min to max, changed by step
 #define SIMSMOD_OPT_CHOICE  2   // one of choices[0 .. nChoices - 1]
 #define SIMSMOD_OPT_TITLE   3
+// or'ed into SIMSMOD_OPT_CHOICE: the ini keeps the choice's name instead of its index, so a list that changes (choices
+// added, removed or reordered) keeps the choice. A saved name that is no longer a choice gives the default. Only when
+// SimsMod_CanSaveChoiceName.
+#define SIMSMOD_OPT_SAVE_NAME   0x100
+
+// SimsLoaderApi::optionFeatures
+#define SIMSMOD_OPTF_SAVE_NAME  0x1u    // SIMSMOD_OPT_SAVE_NAME
 struct SimsModOption
 {
     const char *mod;            // the mod's name (ini section), e.g. "seasons"
@@ -72,6 +82,11 @@ struct SimsModOption
 inline bool SimsMod_HasOptions(const struct SimsLoaderApi *api)
 {
     return api->size > offsetof(SimsLoaderApi, OptionAt);
+}
+
+inline bool SimsMod_CanSaveChoiceName(const struct SimsLoaderApi *api)
+{
+    return api->size > offsetof(SimsLoaderApi, optionFeatures) && (api->optionFeatures & SIMSMOD_OPTF_SAVE_NAME);
 }
 
 // game builds (bits, also used by SimsMod_Games)
