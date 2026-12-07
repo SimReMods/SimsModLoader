@@ -648,6 +648,7 @@ void Seasons_TerrainSetColorPrefix(cTerrain *pTerrain)
 }
 
 static const int kLeafRowCount = 10;            // rows 0..9 leaves, 10..31 grass
+static const float kLeafStrength = 0.6f;        // how far a fully covered corner goes towards its leaf row (1: all the way)
 
 // the seasonal light / dark colour of colour row iColor, without frost (the ground's own colour)
 static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, unsigned long *pDark)
@@ -657,9 +658,10 @@ static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, un
     static const unsigned long kGreenL = 0x50743B, kGreenD = 0x0E3508;
     static const unsigned long kOliveL = 0x5C7638, kOliveD = 0x173A0B;   // tired late-summer green
     static const unsigned long kDryL = 0x9A7A44, kDryD = 0x4E3A14;       // autumn dead grass
-    // leaf litter: deep red -> orange -> ochre (the last row leans to brown so the rows blend continuously)
-    static const unsigned long kLeafL[3] = { 0x9A3418, 0xB45E22, 0xA88038 };
-    static const unsigned long kLeafD[3] = { 0x4A1408, 0x5E2C0C, 0x584012 };
+    // leaf litter: the colour of dead grass, olive-brown -> straw (red only a little above green, so it reads as dry
+    // ground, not orange; the last row leans to the grass ramp's brown so the rows blend continuously)
+    static const unsigned long kLeafL[3] = { 0x857446, 0x8E7C48, 0x96834C };
+    static const unsigned long kLeafD[3] = { 0x433A1C, 0x483E1C, 0x4C421E };
     int nLeafRows = kLeafRowCount * nColors / 32;
     unsigned long nL, nD;
     if (iColor < nLeafRows)
@@ -679,7 +681,7 @@ static void SeasonalRowColors(int iColor, int nColors, unsigned long *pLight, un
     else
     {
         float t = (float)(iColor - nLeafRows) / (float)(nColors - 1 - nLeafRows);
-        float fTint = g_fAppliedLeaf * 0.8f;
+        float fTint = g_fAppliedLeaf * 0.5f;
         nL = LerpRGB(LerpRGB(kBrownL, kDryL, fTint), LerpRGB(kGreenL, kOliveL, fTint), t);
         nD = LerpRGB(LerpRGB(kBrownD, kDryD, fTint), LerpRGB(kGreenD, kOliveD, fTint), t);
     }
@@ -739,7 +741,9 @@ int Seasons_AdjustColorIndex(signed char nTileX, signed char nTileY, int nIndex,
         return nGrass;
     if (f > 1.0f)
         f = 1.0f;
-    // which leaf colour: a per-corner hash (red .. ochre); corners share it across tiles, so it stays seamless
+    // a light scatter, not a carpet: the corner moves at most part of the way from its grass row to the leaf row
+    f *= kLeafStrength;
+    // which leaf colour: a per-corner hash (olive-brown .. straw); corners share it across tiles, so it stays seamless
     unsigned int nKey = (unsigned int)((unsigned char)nTileX * 64 + (unsigned char)nTileY);
     if (nRot)
     {
