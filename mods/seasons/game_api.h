@@ -560,8 +560,8 @@ namespace ga
     enum ePersonData
     {
         kPersonDataCurrentOutfit = 0x8, kPersonDataCostumeTrunkOffset = 0x15, kPersonDataPersonType = 0x20,
-        kPersonDataJobType = 0x38, kPersonDataJobPromotionLevel = 0x39, kPersonDataJobPerformance = 0x3F,
-        kPersonDataGender = 0x41, kPersonDataIsGhost = 0x44,
+        kPersonDataJobType = 0x38, kPersonDataJobPromotionLevel = 0x39, kPersonDataObjectSocialObjectID = 0x3B,
+        kPersonDataJobPerformance = 0x3F, kPersonDataIsSwimming = 0x40, kPersonDataGender = 0x41, kPersonDataIsGhost = 0x44,
     };
     class cXPerson : public cXObject
     {
@@ -592,7 +592,12 @@ namespace ga
         }
     };
 
-    class Room { public: bool IsOutside() { return ThisCall<bool>(A::Room__IsOutside, this); } };
+    class Room                                          // same layout in all three builds
+    {
+    public:
+        union { GA_F(0x04, CTilePt *, m_pTilesBegin) GA_F(0x08, CTilePt *, m_pTilesEnd) GA_F(0x75, bool, m_bIsPool) };
+        bool IsOutside() { return ThisCall<bool>(A::Room__IsOutside, this); }
+    };
     class RoomManager { public: Room *GetRoom(unsigned short n) { return ThisCall<Room *>(A::RoomManager__GetRoom, this, (unsigned)n); } };
 
     class House

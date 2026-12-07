@@ -2625,6 +2625,39 @@ static bool Seasons_IsOutsideRoom(short nRoom)
     return pRoom && pRoom->IsOutside();
 }
 
+// in the water: swimming (from the ladder in to the ladder out, diving, pool floats) or in a Hot Tub / Kiddie Pool (they
+// set ObjectSocialObjectID to -1 from getting in to getting out)
+static bool Seasons_InWater(const short *pData)
+{
+    return pData[kPersonDataIsSwimming] != 0 || pData[kPersonDataObjectSocialObjectID] != 0;
+}
+
+// a pool's own room: Room::m_bIsPool, which only the lighting pass fills in, else cFixedWorld::HasPool of its first tile
+// (inlined, the same in all three builds: 0x585d10 Steam, 0x585d80 EA app, 0x4790e8 Complete Collection)
+static bool Seasons_IsPoolRoom(short nRoom)
+{
+    if ((unsigned short)nRoom == 0xFFFB)                // off the lot
+        return false;
+    if (!Settings() || !Settings()->m_pGame || !Settings()->m_pGame->m_pRoomManager)
+        return false;
+    Room *pRoom = Settings()->m_pGame->m_pRoomManager->GetRoom((unsigned short)nRoom);
+    if (!pRoom)
+        return false;
+    if (pRoom->m_bIsPool)
+        return true;
+    if (pRoom->m_pTilesBegin == pRoom->m_pTilesEnd)
+        return false;
+    const CTilePt &t = *pRoom->m_pTilesBegin;
+    cFixedWorld *pWorld = World();
+    if (t.nLevel != 1 || !pWorld)
+        return false;
+    const char *pPool = *(const char **)((const char *)pWorld + 0x60);          // the pool tile array
+    if (!pPool)
+        return false;
+    unsigned char **ppRows = *(unsigned char ***)(pPool + 0x10);
+    return ppRows[t.nX][t.nY] < 0x10;                   // below kPoolTile_Deck: water
+}
+
 static bool Seasons_HasRainwear(cXPerson *pPerson);
 
 void Seasons_PersonRoomChanged(cXObject *pObj, short nOldRoom, short nNewRoom)
@@ -2648,6 +2681,10 @@ void Seasons_PersonRoomChanged(cXObject *pObj, short nOldRoom, short nNewRoom)
         return;
     short *pData = pPerson->m_PersonData;
     if (pData[kPersonDataGender] >= 2 || (pData[kPersonDataIsGhost] & 1) || pData[kPersonDataPersonType] > 1)
+        return;
+    // not in the water: a pool is its own room, and depending on its outside flag the ladder in / out counted as a door;
+    // the change then played after the ladder's portal tree, with the Sim already swimming
+    if (Seasons_InWater(pData) || Seasons_IsPoolRoom(nOldRoom) || Seasons_IsPoolRoom(nNewRoom))
         return;
     bool bWasOut = Seasons_IsOutsideRoom(nOldRoom);
     bool bIsOut = Seasons_IsOutsideRoom(nNewRoom);
@@ -2694,6 +2731,9 @@ bool Seasons_TakeDoorOutfit(cXObject *pObj, short *pOutfit)
         return false;
     *pOutfit = it->second;
     g_pDoorOutfit->erase(it);
+    cXPerson *pPerson = AsPerson(pObj);                 // in the water by now: dropped, no spin
+    if (pPerson && Seasons_InWater(pPerson->m_PersonData))
+        return false;
     return true;
 }
 
