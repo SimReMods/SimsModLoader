@@ -38,20 +38,21 @@ bool Sig_Check(const OrigSig &sig, char *why, unsigned whyLen)
     return true;
 }
 
-// Trampoline arena: one RWX page, bump allocated.
+// Trampoline arena: one RWX block, bump allocated. 64 KB: room for 1365 hooks (one 4 KB page held only 85, which every
+// mod installed together outgrew).
 static unsigned char *s_pArena = 0;
 static unsigned s_nArenaUsed = 0;
-enum { kTrampSize = 48 };
+enum { kTrampSize = 48, kArenaSize = 65536 };
 
 static unsigned char *AllocTrampoline()
 {
     if (!s_pArena)
     {
-        s_pArena = (unsigned char *)VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        s_pArena = (unsigned char *)VirtualAlloc(0, kArenaSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
         if (!s_pArena) return 0;
-        memset(s_pArena, 0xCC, 4096);
+        memset(s_pArena, 0xCC, kArenaSize);
     }
-    if (s_nArenaUsed + kTrampSize > 4096) return 0;
+    if (s_nArenaUsed + kTrampSize > kArenaSize) return 0;
     unsigned char *p = s_pArena + s_nArenaUsed;
     s_nArenaUsed += kTrampSize;
     return p;
